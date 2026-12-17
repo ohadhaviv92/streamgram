@@ -322,6 +322,6 @@ export function createHowToTagStream(
     name: `StreamGram\n🔎 ${langConfig.howToTagLabel}`,
     title: `${langConfig.tagActionDescription}\n${tagTitle}`,
     url: tagUrl,
-    behaviorHints: { notWebReady: false },
+    behaviorHints: { notWebReady: true },
   };
 }

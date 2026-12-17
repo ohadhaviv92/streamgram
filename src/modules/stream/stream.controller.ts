@@ -1103,7 +1103,7 @@ export class StreamController {
       const language = ["en", "he", "ru", "ar", "es"].includes(user.language)
         ? user.language
         : "en";
-      res.redirect(302, `${this.getBaseUrl()}/assets/tag-assistant/instructions-${language}.mp4`);
+      res.redirect(302, `${this.getBaseUrl()}/assets/tag-assistant/instructions-${language}.m3u8`);
     } catch (error) {
       logger.error(
         {

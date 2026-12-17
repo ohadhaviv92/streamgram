@@ -205,7 +205,7 @@ describe("Stremio Utilities", () => {
         name: `StreamGram\n🔎 ${copy.howToTagLabel}`,
         title: `${copy.tagActionDescription}\n/tag Tarzan 1999`,
         url: "https://test.example.com/account/tag/tt0120855",
-        behaviorHints: { notWebReady: false },
+        behaviorHints: { notWebReady: true },
       });
     });
 
@@ -236,7 +236,7 @@ describe("Stremio Utilities", () => {
         expect(result.url).toBe(
           "https://test.example.com/tag/tt0120855",
         );
-        expect(result.behaviorHints.notWebReady).toBe(false);
+        expect(result.behaviorHints.notWebReady).toBe(true);
       });
 
       it("should create English instruction for movie without year", () => {
@@ -265,7 +265,7 @@ describe("Stremio Utilities", () => {
         expect(result.url).toBe(
           "https://test.example.com/tag/tt0120855",
         );
-        expect(result.behaviorHints.notWebReady).toBe(false);
+        expect(result.behaviorHints.notWebReady).toBe(true);
       });
 
       it("should create Hebrew instruction with localized title", () => {
@@ -294,7 +294,7 @@ describe("Stremio Utilities", () => {
         expect(result.url).toBe(
           "https://test.example.com/tag/tt0120855",
         );
-        expect(result.behaviorHints.notWebReady).toBe(false);
+        expect(result.behaviorHints.notWebReady).toBe(true);
       });
 
       it("should show 'no localized title' message for Hebrew without localization", () => {
@@ -378,7 +378,7 @@ describe("Stremio Utilities", () => {
         expect(result.url).toBe(
           "https://test.example.com/tag/tt0108778%3A1%3A1",
         );
-        expect(result.behaviorHints.notWebReady).toBe(false);
+        expect(result.behaviorHints.notWebReady).toBe(true);
       });
 
       it("should create Hebrew instruction with localized episode format", () => {
@@ -633,7 +633,7 @@ describe("Stremio Utilities", () => {
           "tt1234567",
           "test-token-123",
         );
-        expect(result.behaviorHints.notWebReady).toBe(false);
+        expect(result.behaviorHints.notWebReady).toBe(true);
       });
 
       it("should point to TAG_FEATURE.md documentation", () => {
