@@ -1,0 +1,103 @@
+name: Release packages
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/release.yml'
+      - 'scripts/*release.cjs'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'src/modules/stream/stream.controller*'
+      - 'src/modules/stream/tag-instructions*'
+      - 'public/assets/tag-assistant/**'
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: corepack enable && corepack prepare pnpm@10.11.0 --activate
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm run build
+      - run: pnpm run lint
+      # Pull requests already run both complete suites in the required Tests workflow.
+      - if: github.event_name != 'pull_request'
+        run: pnpm exec jest --ci --runInBand
+      - if: github.event_name != 'pull_request'
+        run: node --test tests/*.test.cjs
+      - name: Build versioned packages
+        env:
+          RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
+        run: node scripts/package-release.cjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-packages
+          path: release-artifacts/
+          if-no-files-found: error
+
+  smoke:
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-packages
+          path: release-artifacts
+      - name: Extract and verify portable package
+        shell: bash
+        run: |
+          mkdir extracted
+          if [[ "$RUNNER_OS" == "macOS" ]]; then
+            unzip -q release-artifacts/streamgram-*-portable.zip -d extracted
+          else
+            tar -xzf release-artifacts/streamgram-*-portable.tar.gz -C extracted
+          fi
+          node scripts/smoke-release.cjs extracted
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [package, smoke]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-packages
+          path: release-artifacts
+      - name: Publish immutable release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          cd release-artifacts
+          sha256sum --check SHA256SUMS
+          args=(--verify-tag --generate-notes)
+          if [[ "$RELEASE_TAG" == *-* ]]; then args+=(--prerelease --latest=false); fi
+          gh release create "$RELEASE_TAG" "streamgram-${RELEASE_TAG}-portable.tar.gz" "streamgram-${RELEASE_TAG}-portable.zip" SHA256SUMS "${args[@]}"
