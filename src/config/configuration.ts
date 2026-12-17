@@ -17,6 +17,7 @@ export default () => ({
     port: parseInt(process.env.PORT || "3000", 10),
     publicUrl: process.env.PUBLIC_URL || "",
     nodeEnv: process.env.NODE_ENV || "production",
+    embedded: process.env.STREAMGRAM_EMBEDDED === "1",
   },
   live: {
     videoQuality: /^[012]$/.test(process.env.LIVE_VIDEO_QUALITY || "") ? Number(process.env.LIVE_VIDEO_QUALITY) : 2,
