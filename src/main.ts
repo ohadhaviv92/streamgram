@@ -1,5 +1,6 @@
 import "reflect-metadata";
 import "dotenv/config";
+import { ConfigService } from "@nestjs/config";
 import { NestFactory } from "@nestjs/core";
 import { RequestValidationPipe } from "./common/pipes/request-validation.pipe";
 import { SwaggerModule, DocumentBuilder } from "@nestjs/swagger";
@@ -35,8 +36,9 @@ async function bootstrap() {
   const document = SwaggerModule.createDocument(app, config);
   SwaggerModule.setup("api", app, document);
 
-  const host = "0.0.0.0";
-  const port = parseInt(process.env.PORT || "3000", 10);
+  const configService = app.get(ConfigService);
+  const host = configService.get<string>("server.host", "0.0.0.0");
+  const port = configService.get<number>("server.port", 3000);
 
   await app.listen(port, host);
 
