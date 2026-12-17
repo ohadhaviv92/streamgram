@@ -279,41 +279,12 @@ All values below are optional when using the setup wizard. Saved values in `data
 | `TELEGRAM_API_HASH`  | Telegram API hash from [my.telegram.org](https://my.telegram.org).                                   |
 | `TMDB_BEARER_TOKEN`  | TMDB v4 Read Access Token.                                                                           |
 | `PREFERRED_LANGUAGE` | `en`, `he`, `ru`, `ar`, or `es`; defaults to `en`.                                                         |
-| `STREAMGRAM_ADDON_EXPORT_FILE` | Optional private JSON file containing the local integration status and selected manifest URL. Disabled by default. |
-| `STREAMGRAM_ADDON_ACCOUNT_TOKEN` | Optional explicit account token for the export. Required to select an account when several are connected. |
+| `HOST`               | Listen address; defaults to `0.0.0.0`. Use `127.0.0.1` to restrict access to the local machine. |
 | `PORT`               | HTTP port; defaults to `3000`.                                                                       |
 
 ---
 
-## Local addon URL export
-
-Embedded hosts can set `STREAMGRAM_ADDON_EXPORT_FILE` to an absolute path in a
-private directory. StreamGram writes a versioned JSON document atomically on
-startup and after configuration changes:
-
-```json
-{"version":1,"status":"ready","manifestUrl":"http://127.0.0.1:8770/ACCOUNT_TOKEN/manifest.json"}
-```
-
-The URL uses the configured `PUBLIC_URL`, including a saved dashboard setting.
-If no public URL is set, it follows the normal addon fallback to
-`http://localhost:PORT`. Set the local public URL explicitly in embedded hosts.
-A single connected account is selected automatically. With several accounts,
-set `STREAMGRAM_ADDON_ACCOUNT_TOKEN` to the desired account's token from its
-private addon link and restart; StreamGram never picks the first account.
-
-Other statuses are `no-account`, `selection-required`, and `account-unavailable`;
-all have `manifestUrl: null`. Explicit selection never falls back to another
-account. Deletion, replacement, restore, and public URL changes refresh the file.
-Hosts should watch the containing directory or reopen the file because updates
-replace it atomically. The file is removed on graceful shutdown; crashes can
-leave it behind, so a host must also verify the server is running.
-
-The URL grants private account access. Keep this file outside public/static
-folders and do not log or sync its contents. Files use mode `0600`; newly
-created parent directories use `0700` where supported. No Telegram session,
-phone number, password, or API credential is exported. Output write failures
-invalidate the old export when possible and log an error without credentials.
+`HOST` controls the network interface, while `PUBLIC_URL` controls generated addon and stream links. Binding to localhost prevents other devices from opening the dashboard directly; retain LAN binding when configuring from a phone or computer.
 
 ## Optional Admin Features
 
@@ -327,6 +298,50 @@ Admin protection, Telegram notifications, password recovery, and backups are **o
 See [authentication and access documentation](docs/AUTHENTICATION.md) for details.
 
 ---
+
+## Release packages
+
+Versioned GitHub Releases can include `streamgram-vX.Y.Z-portable.tar.gz` and
+`streamgram-vX.Y.Z-portable.zip`. The portable archive
+contains compiled JavaScript (`dist`), production dependencies, the web UI, and compact tag instruction media.
+No pnpm install or TypeScript compilation is needed after extraction.
+
+The ZIP and portable tar archive contain the same files; download just one.
+On a Mac, the ZIP can be extracted in Finder. Node.js is not bundled.
+Use **Node.js 24**, the release validation target and Nuvio's embedded runtime.
+Extract into a dedicated directory and run:
+
+```sh
+node dist/main.js
+```
+
+Open `http://localhost:3000/` to complete setup. The normal configuration,
+private account links, and Docker installation method continue to work.
+Tag instruction playlists, reusable video segments, and images are included in
+both portable formats. No separate tutorials download is needed.
+
+Portable releases omit cifrante's optional native crypto addons;
+regular source and Docker installs retain them. Embedded hosts may provide their
+own platform bindings.
+
+Releases are built on Linux, reject symlinks and native runtime binaries, and
+are smoke-tested on Linux (tar) and macOS (ZIP) with Node 24 before publication.
+The same JavaScript package is intended for Nuvio's embedded Node 24 host,
+without symlinks, `.bin`, or native addons. An iOS or tvOS
+integration supplies its own runtime and crypto bindings; the archive is not
+an installable Apple app. Device compatibility must be validated by the host
+application, including its no-JIT/no-WebAssembly execution environment.
+
+To update, stop the server, extract the new version into a separate directory,
+copy your private `data/` directory (and `.env`, if used), then start the new
+version. Keep a backup; do not run two copies against the same data directory.
+Publishing a release does not automatically update an installed server.
+
+Maintainers: run `pnpm run package:release` on Linux with GNU tar and `zip` to create
+artifacts locally. Push a version tag matching `package.json` (for example,
+`v0.2.0-beta.1`) to build, validate, and publish it. Prerelease tags produce
+prereleases. Manual workflow runs build and test artifacts without publishing.
+Versioned release assets are not overwritten on reruns. `streamgram-release.json` identifies the package version and source commit.
 
 ## Contributing
 
