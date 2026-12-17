@@ -1,4 +1,4 @@
-import { Injectable, OnApplicationShutdown, Optional, ServiceUnavailableException } from "@nestjs/common";
+import { Injectable, OnApplicationShutdown, OnModuleInit, Optional, ServiceUnavailableException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { Api, TelegramClient } from "teleproto";
 import { Logger, LogLevel } from "teleproto/extensions/Logger";
@@ -20,7 +20,7 @@ export interface ClientSession {
  * in-memory for fifteen minutes after the last active operation.
  */
 @Injectable()
-export class TelegramClientManager implements OnApplicationShutdown {
+export class TelegramClientManager implements OnApplicationShutdown, OnModuleInit {
   /** Live clients, keyed by user token. */
   private readonly clients = new Map<string, ClientSession>();
   private readonly credentialChecks = new Set<TelegramClient>();
@@ -40,7 +40,7 @@ export class TelegramClientManager implements OnApplicationShutdown {
   private readonly generations = new Map<string, number>();
 
   /** Idle-cleanup timer handle (kept so tests can clear it if needed). */
-  private readonly cleanupTimer: ReturnType<typeof setInterval>;
+  private cleanupTimer?: ReturnType<typeof setInterval>;
 
   constructor(
     private readonly configService: ConfigService,
@@ -53,7 +53,12 @@ export class TelegramClientManager implements OnApplicationShutdown {
     }
 
     this.idleTimeoutMs = this.configService.get<number>("telegram.idleTimeoutMs", 15 * 60 * 1000);
-    // Active operations are excluded from idle cleanup.
+  }
+
+  onModuleInit(): void {
+    // Do not acquire a timer during dependency construction: Nest may fail before
+    // returning an application that the embedding host can close.
+    if (this.cleanupTimer || this.shuttingDown) return;
     this.cleanupTimer = setInterval(
       () => void this.cleanupIdleClients(),
       this.configService.get<number>("telegram.cleanupIntervalMs", 60 * 1000),

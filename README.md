@@ -279,9 +279,33 @@ All values below are optional when using the setup wizard. Saved values in `data
 | `TELEGRAM_API_HASH`  | Telegram API hash from [my.telegram.org](https://my.telegram.org).                                   |
 | `TMDB_BEARER_TOKEN`  | TMDB v4 Read Access Token.                                                                           |
 | `PREFERRED_LANGUAGE` | `en`, `he`, `ru`, `ar`, or `es`; defaults to `en`.                                                         |
+| `STREAMGRAM_EMBEDDED` | Set to `1` when Node.js runs inside another application. Startup errors do not exit the host process; the host owns shutdown. |
 | `PORT`               | HTTP port; defaults to `3000`.                                                                       |
 
 ---
+
+## Embedded Node.js hosts
+
+Set `STREAMGRAM_EMBEDDED=1` before importing `dist/main.js`. Its exported
+`startup` promise resolves to the Nest application or rejects on startup failure:
+
+```js
+process.env.STREAMGRAM_EMBEDDED = "1";
+const { startup } = require("/path/to/streamgram/dist/main.js");
+const app = await startup;
+// When your host stops StreamGram:
+await app.close();
+```
+
+For direct lifecycle control without automatic startup, import
+`startStreamGram` from `dist/bootstrap.js` and call
+`await startStreamGram({ embedded: true })`. Load your environment first.
+Embedded mode does not register process signal handlers or change the host's
+exit status. The host must call `app.close()`; this releases managed Telegram
+clients and application resources. An import-only launcher still gets logged
+startup errors, but should await `startup` to report them reliably. Normal
+`node dist/main.js` operation retains shutdown hooks and exits nonzero on failure.
+Apple-specific port recovery and cryptography bindings remain the host's responsibility.
 
 ## Optional Admin Features
 
