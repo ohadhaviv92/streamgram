@@ -25,7 +25,7 @@ describe("application lifecycle", () => {
       useGlobalPipes: jest.fn(),
       get: jest.fn((type) => {
         if (type === InstanceConfigService) return { getConfig: () => ({ publicUrl: "" }) };
-        throw new Error("Unexpected provider");
+        return { get: (_key: string, fallback: unknown) => fallback };
       }),
       listen: jest.fn().mockResolvedValue(undefined),
       close: jest.fn().mockResolvedValue(undefined),
