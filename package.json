@@ -1,6 +1,6 @@
 {
   "name": "streamgram",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Telegram streaming service rewritten in TypeScript using teleproto",
   "packageManager": "pnpm@10.11.0",
   "pnpm": {
