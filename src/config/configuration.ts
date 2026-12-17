@@ -1,4 +1,7 @@
 export default () => ({
+  storage: {
+    dataDir: process.env.DATA_DIR || "data",
+  },
   telegram: {
     idleTimeoutMs: 15 * 60 * 1000,
     cleanupIntervalMs: 60 * 1000,

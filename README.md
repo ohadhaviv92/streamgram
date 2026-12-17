@@ -279,9 +279,12 @@ All values below are optional when using the setup wizard. Saved values in `data
 | `TELEGRAM_API_HASH`  | Telegram API hash from [my.telegram.org](https://my.telegram.org).                                   |
 | `TMDB_BEARER_TOKEN`  | TMDB v4 Read Access Token.                                                                           |
 | `PREFERRED_LANGUAGE` | `en`, `he`, `ru`, `ar`, or `es`; defaults to `en`.                                                         |
+| `DATA_DIR`           | Directory for configuration and Telegram sessions; defaults to `data`. Relative paths resolve from the working directory. |
 | `PORT`               | HTTP port; defaults to `3000`.                                                                       |
 
 ---
+
+Changing `DATA_DIR` selects a different configuration directory; it does not move existing data. Stop the server and copy the existing `data/` contents to the new directory if migrating. Keep this directory private. Embedded hosts should use an absolute path.
 
 ## Optional Admin Features
 
