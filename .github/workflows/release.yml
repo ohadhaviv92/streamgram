@@ -6,6 +6,10 @@ on:
     paths:
       - '.github/workflows/release.yml'
       - 'scripts/*release.cjs'
+      - 'scripts/build-tag-instructions.sh'
+      - 'public/assets/tag-assistant/**'
+      - 'src/app.module.ts'
+      - 'src/utils/stremio*'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - 'src/modules/stream/stream.controller*'
@@ -98,4 +102,4 @@ jobs:
           sha256sum --check SHA256SUMS
           args=(--verify-tag --generate-notes)
           if [[ "$RELEASE_TAG" == *-* ]]; then args+=(--prerelease --latest=false); fi
-          gh release create "$RELEASE_TAG" ./*.tar.gz ./*.zip SHA256SUMS "${args[@]}"
+          gh release create "$RELEASE_TAG" "streamgram-${RELEASE_TAG}-portable.tar.gz" "streamgram-${RELEASE_TAG}-portable.zip" SHA256SUMS "${args[@]}"

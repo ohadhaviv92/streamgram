@@ -15,7 +15,6 @@ if (tag !== `v${pkg.version}` || !/^v\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(tag)) {
 const destination = path.resolve(process.argv[2] || path.join(root, 'release-artifacts'));
 const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'streamgram-package-'));
 const stage = path.join(temporary, 'runtime');
-const videos = path.join(temporary, 'tutorials');
 const run = (command, args, cwd = root) => execFileSync(command, args, { cwd, stdio: 'inherit' });
 const commit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
 const epoch = execFileSync('git', ['show', '-s', '--format=%ct', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
@@ -59,31 +58,31 @@ try {
     if (entry.isFile() && (/\.(map|d\.ts|d\.cts|d\.mts)$/.test(entry.name) || /\.spec\.(js|ts)$/.test(entry.name))) fs.rmSync(file);
   });
   const tutorialPath = path.join('public', 'assets', 'tag-assistant');
-  fs.mkdirSync(path.join(videos, tutorialPath), { recursive: true });
   for (const file of fs.readdirSync(path.join(stage, tutorialPath))) {
-    if (file.endsWith('.mp4')) fs.renameSync(path.join(stage, tutorialPath, file), path.join(videos, tutorialPath, file));
+    if (file.endsWith('.mp4')) fs.rmSync(path.join(stage, tutorialPath, file));
   }
   fs.rmSync(path.join(stage, 'pnpm-lock.yaml'));
   fs.writeFileSync(path.join(stage, 'streamgram-release.json'), JSON.stringify({
     schemaVersion: 1, version: pkg.version, commit, node: '>=20.19.0',
-    layout: 'hoisted', tutorialVideos: 'separate-asset', nativeBinaries: false,
+    layout: 'hoisted', tutorialVideos: 'none', instructionPlayback: 'hls-vod', nativeBinaries: false,
   }, null, 2) + '\n');
   fs.writeFileSync(path.join(stage, 'RUNNING.txt'),
     'Requires Node.js >=20.19.0. No install or compilation required.\n'
     + 'Run from the extracted directory: node dist/main.js\n'
     + 'Open http://localhost:3000/ and complete setup. Keep data/ private.\n'
-    + 'Optional: extract the matching tutorials archive into this directory.\n'
+    + 'Five-hour instruction screens are included; no separate tutorials download is needed.\n'
     + 'See https://github.com/ohadhaviv92/streamgram for configuration and hosting instructions.\n');
   fs.mkdirSync(destination, { recursive: true });
-  const names = [`streamgram-${tag}-portable.tar.gz`, `streamgram-${tag}-tutorials.tar.gz`, `streamgram-${tag}-portable.zip`];
+  const names = [`streamgram-${tag}-portable.tar.gz`, `streamgram-${tag}-portable.zip`];
+  // Do not publish a leftover tutorials archive when reusing an output directory.
+  fs.rmSync(path.join(destination, `streamgram-${tag}-tutorials.tar.gz`), { force: true });
   archive(stage, names[0]);
-  archive(videos, names[1]);
   // Match the source commit timestamp and omit host-specific ZIP metadata.
   walk(stage, (file) => fs.utimesSync(file, Number(epoch), Number(epoch)));
   fs.utimesSync(stage, Number(epoch), Number(epoch));
   // zip updates existing archives, so remove old entries when rebuilding a version.
-  fs.rmSync(path.join(destination, names[2]), { force: true });
-  run('zip', ['-X', '-q', '-r', path.join(destination, names[2]), '.'], stage);
+  fs.rmSync(path.join(destination, names[1]), { force: true });
+  run('zip', ['-X', '-q', '-r', path.join(destination, names[1]), '.'], stage);
   const sums = names.map((name) => `${crypto.createHash('sha256').update(fs.readFileSync(path.join(destination, name))).digest('hex')}  ${name}`);
   fs.writeFileSync(path.join(destination, 'SHA256SUMS'), sums.join('\n') + '\n');
   console.log(`Packaged ${tag} (${commit.slice(0, 12)}) in ${destination}`);

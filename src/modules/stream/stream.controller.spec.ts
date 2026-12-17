@@ -1,5 +1,4 @@
 import express from "express";
-import fs from "fs";
 import { AddressInfo } from "net";
 import { get, request, Server } from "http";
 import { StreamController } from "./stream.controller";
@@ -27,7 +26,7 @@ describe("Tag instruction screen", () => {
     return { controller, telegram, cache, response };
   }
 
-  it.each(["en", "he", "ru", "ar", "es"])("shows the %s video after sending the account's tag", async (language) => {
+  it.each(["en", "he", "ru", "ar", "es"])("shows the %s HLS screen after sending the account's tag", async (language) => {
     const { controller, telegram, cache, response } = setup();
     const req = { user: { token: "account-1", session_string: "session", language } } as Request;
     await controller.sendTag("tt1234567:1:2", req, response as unknown as Response);
@@ -38,31 +37,20 @@ describe("Tag instruction screen", () => {
     expect(cache.del).not.toHaveBeenCalled();
     expect(cache.clearAll).not.toHaveBeenCalled();
     expect(response.setHeader).toHaveBeenCalledWith("Cache-Control", "no-store");
-    expect(response.redirect).toHaveBeenCalledWith(302, `https://test.example.com/streamgram/assets/tag-assistant/instructions-${language}.mp4`);
+    expect(response.redirect).toHaveBeenCalledWith(302, `https://test.example.com/streamgram/assets/tag-assistant/instructions-${language}.m3u8`);
   });
 
-  it("reopens the video without resending a recent tag", async () => {
+  it("reopens the HLS screen without resending a recent tag", async () => {
     const { controller, telegram, response } = setup(true);
     await controller.sendTag("tt1234567", { user: { token: "account-1", language: "he" } } as Request, response as unknown as Response);
     expect(telegram.sendMessage).not.toHaveBeenCalled();
-    expect(response.redirect).toHaveBeenCalledWith(302, "https://test.example.com/streamgram/assets/tag-assistant/instructions-he.mp4");
+    expect(response.redirect).toHaveBeenCalledWith(302, "https://test.example.com/streamgram/assets/tag-assistant/instructions-he.m3u8");
   });
 
   it.each([undefined, "unknown", "../../private"])("falls back to English for language %s", async (language) => {
     const { controller, response } = setup(true);
     await controller.sendTag("tt1234567", { user: { token: "account-1", language } } as Request, response as unknown as Response);
-    expect(response.redirect).toHaveBeenCalledWith(302, "https://test.example.com/streamgram/assets/tag-assistant/instructions-en.mp4");
-  });
-
-  it("uses the instruction image when optional videos are not installed", async () => {
-    const exists = jest.spyOn(fs, "existsSync").mockReturnValue(false);
-    try {
-      const { controller, response } = setup(true);
-      await controller.sendTag("tt1234567", { user: { token: "account-1", language: "he" } } as Request, response as unknown as Response);
-      expect(response.redirect).toHaveBeenCalledWith(302, "https://test.example.com/streamgram/assets/tag-assistant/instructions-he.png");
-    } finally {
-      exists.mockRestore();
-    }
+    expect(response.redirect).toHaveBeenCalledWith(302, "https://test.example.com/streamgram/assets/tag-assistant/instructions-en.m3u8");
   });
 
   it("does not show a success screen when Telegram rejects the message", async () => {

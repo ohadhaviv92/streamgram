@@ -43,6 +43,25 @@ const { spawn } = require('node:child_process');
           await response.arrayBuffer();
           assert.equal(response.status, 200, resource);
         }
+        for (const language of ['en', 'he', 'ru', 'ar', 'es']) {
+          const playlistUrl = `${base}/assets/tag-assistant/instructions-${language}.m3u8`;
+          const playlist = await fetch(playlistUrl);
+          assert.equal(playlist.status, 200);
+          assert.match(playlist.headers.get('content-type'), /^application\/vnd\.apple\.mpegurl/);
+          const text = await playlist.text();
+          const durations = [...text.matchAll(/^#EXTINF:([\d.]+),/gm)].map(match => Number(match[1]));
+          assert.equal(durations.reduce((sum, duration) => sum + duration, 0), 18000);
+          const segments = text.split('\n').filter(line => line && !line.startsWith('#'));
+          assert.equal(segments.length, 1800);
+          assert.equal(segments[0], `hls/${language}/0.ts`);
+          assert.equal(segments[1799], `hls/${language}/1799.ts`);
+          const media = await fetch(new URL(segments[0], playlistUrl), { headers: { Range: 'bytes=0-187' } });
+          assert.equal(media.status, 206);
+          assert.match(media.headers.get('content-type'), /^video\/mp2t/);
+          const bytes = new Uint8Array(await media.arrayBuffer());
+          assert.equal(bytes.length, 188);
+          assert.equal(bytes[0], 0x47);
+        }
         const status = await (await fetch(`${base}/setup/status`)).json();
         assert.equal(status.managementInitialized, restarted);
         const missing = await fetch(`${base}/missing-account/manifest.json`);

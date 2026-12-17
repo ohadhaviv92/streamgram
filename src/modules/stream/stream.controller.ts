@@ -19,8 +19,6 @@ import {
   ApiQuery,
 } from "@nestjs/swagger";
 import { Request, Response } from "express";
-import { existsSync } from "fs";
-import { join } from "path";
 import { Readable } from "stream";
 import { pipeline } from "stream/promises";
 import { ConfigService } from "@nestjs/config";
@@ -1105,9 +1103,7 @@ export class StreamController {
       const language = ["en", "he", "ru", "ar", "es"].includes(user.language)
         ? user.language
         : "en";
-      const video = `instructions-${language}.mp4`;
-      const extension = existsSync(join(__dirname, "..", "..", "..", "public", "assets", "tag-assistant", video)) ? "mp4" : "png";
-      res.redirect(302, `${this.getBaseUrl()}/assets/tag-assistant/instructions-${language}.${extension}`);
+      res.redirect(302, `${this.getBaseUrl()}/assets/tag-assistant/instructions-${language}.m3u8`);
     } catch (error) {
       logger.error(
         {

@@ -299,8 +299,7 @@ See [authentication and access documentation](docs/AUTHENTICATION.md) for detail
 ## Release packages
 
 Versioned GitHub Releases can include `streamgram-vX.Y.Z-portable.tar.gz`,
-`streamgram-vX.Y.Z-portable.zip`,
-`streamgram-vX.Y.Z-tutorials.tar.gz`, and `SHA256SUMS`. The portable archive
+`streamgram-vX.Y.Z-portable.zip`, and `SHA256SUMS`. The portable archive
 contains compiled JavaScript (`dist`), production dependencies, and the web UI.
 No pnpm install or TypeScript compilation is needed after extraction.
 
@@ -315,10 +314,11 @@ node dist/main.js
 
 Open `http://localhost:3000/` to complete setup. The normal configuration,
 private account links, and Docker installation method continue to work.
-Optional tutorial videos are separate: extract the matching tutorials archive
-into the same installation directory to restore them. Without videos, the tag
-assistant redirects to a still instruction image; clients requiring a playable
-video should install the videos asset.
+The tag assistant includes five-hour HLS instruction screens in all five languages.
+Each screen reuses one short media segment, with timestamps adjusted in memory
+for continuous playback and seeking; no long MP4 files or separate
+tutorials download are needed. FFmpeg is not required at runtime. A player may
+request the same segment repeatedly; the main saving is download and disk space.
 
 Portable releases omit cifrante's optional native crypto addons;
 regular source and Docker installs retain them. Embedded hosts may provide their
@@ -327,7 +327,7 @@ own platform bindings.
 Releases are built on Linux, reject symlinks and native runtime binaries, and
 are smoke-tested on Linux (tar) and macOS (ZIP) with Node 24 before publication.
 The same JavaScript package is intended for Nuvio's embedded Node 24 host,
-without symlinks, `.bin`, native addons, or tutorial videos. An iOS or tvOS
+without symlinks, `.bin`, native addons, or long tutorial videos. An iOS or tvOS
 integration supplies its own runtime and crypto bindings; the archive is not
 an installable Apple app. Device compatibility must be validated by the host
 application, including its no-JIT/no-WebAssembly execution environment.
