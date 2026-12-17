@@ -1,4 +1,8 @@
 export default () => ({
+  integration: {
+    addonExportFile: process.env.STREAMGRAM_ADDON_EXPORT_FILE || "",
+    addonAccountToken: process.env.STREAMGRAM_ADDON_ACCOUNT_TOKEN || "",
+  },
   telegram: {
     idleTimeoutMs: 15 * 60 * 1000,
     cleanupIntervalMs: 60 * 1000,
