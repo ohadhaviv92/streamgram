@@ -1,4 +1,7 @@
 export default () => ({
+  storage: {
+    dataDir: process.env.DATA_DIR || "data",
+  },
   integration: {
     addonExportFile: process.env.STREAMGRAM_ADDON_EXPORT_FILE || "",
     addonAccountToken: process.env.STREAMGRAM_ADDON_ACCOUNT_TOKEN || "",

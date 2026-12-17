@@ -279,11 +279,14 @@ All values below are optional when using the setup wizard. Saved values in `data
 | `TELEGRAM_API_HASH`  | Telegram API hash from [my.telegram.org](https://my.telegram.org).                                   |
 | `TMDB_BEARER_TOKEN`  | TMDB v4 Read Access Token.                                                                           |
 | `PREFERRED_LANGUAGE` | `en`, `he`, `ru`, `ar`, or `es`; defaults to `en`.                                                         |
+| `DATA_DIR`           | Directory for configuration and Telegram sessions; defaults to `data`. Relative paths resolve from the working directory. |
 | `STREAMGRAM_EMBEDDED` | Set to `1` for embedded Node.js hosts; the host owns shutdown and handles startup failures. |
 | `HOST`               | Listen address; defaults to `0.0.0.0`. Use `127.0.0.1` to restrict access to the local machine. |
 | `PORT`               | HTTP port; defaults to `3000`.                                                                       |
 
 ---
+
+`DATA_DIR` does not move existing data. To migrate, stop the server and copy `data/` to the new directory. Keep it private; embedded hosts should use an absolute path.
 
 `HOST` controls the network interface, while `PUBLIC_URL` controls generated addon and stream links. Binding to localhost prevents other devices from opening the dashboard directly; retain LAN binding when configuring from a phone or computer.
 
