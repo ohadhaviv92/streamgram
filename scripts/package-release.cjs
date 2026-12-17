@@ -28,7 +28,7 @@ function walk(folder, visit) {
 }
 
 function archive(folder, name) {
-  run('tar', ['--sort=name', `--mtime=@${epoch}`, '--owner=0', '--group=0', '--numeric-owner',
+  run('tar', ['--hard-dereference', '--sort=name', `--mtime=@${epoch}`, '--owner=0', '--group=0', '--numeric-owner',
     '-czf', path.join(destination, name), '-C', folder, '.']);
 }
 
