@@ -316,6 +316,10 @@ into the same installation directory to restore them. Without videos, the tag
 assistant redirects to a still instruction image; clients requiring a playable
 video should install the videos asset.
 
+Portable releases omit cifrante's optional native crypto addons;
+regular source and Docker installs retain them. Embedded hosts may provide their
+own platform bindings.
+
 Releases are built on Linux, reject symlinks and native runtime binaries, and
 are smoke-tested on Linux, macOS, and Windows with Node 20, 22, and 24 before
 publication. Embedded tvOS needs its own host runtime and device validation;

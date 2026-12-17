@@ -37,6 +37,10 @@ try {
   fs.mkdirSync(stage);
   for (const file of ['package.json', 'pnpm-lock.yaml']) fs.copyFileSync(path.join(root, file), path.join(stage, file));
   run('pnpm', ['install', '--prod', '--frozen-lockfile', '--ignore-scripts', '--config.node-linker=hoisted'], stage);
+  // cifrante falls back to WASM/JS when its optional platform addons are absent.
+  // Install from the full frozen graph first: pnpm 10.11's hoisted linker cannot
+  // resolve this graph reliably with --no-optional. Keep regular installs native.
+  fs.rmSync(path.join(stage, 'node_modules', '@cifrante'), { recursive: true, force: true });
   for (const name of ['dist', 'public']) fs.cpSync(path.join(root, name), path.join(stage, name), { recursive: true });
   fs.copyFileSync(path.join(root, 'LICENSE'), path.join(stage, 'LICENSE'));
   // TypeScript output may include compiled tests and stale files from previous builds.
