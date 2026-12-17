@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Build on Linux with GNU tar. Never copy the working tree or runtime data wholesale.
+// Build on Linux with GNU tar and zip. Never copy the working tree or runtime data wholesale.
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
@@ -75,9 +75,15 @@ try {
     + 'Optional: extract the matching tutorials archive into this directory.\n'
     + 'See https://github.com/ohadhaviv92/streamgram for configuration and hosting instructions.\n');
   fs.mkdirSync(destination, { recursive: true });
-  const names = [`streamgram-${tag}-portable.tar.gz`, `streamgram-${tag}-tutorials.tar.gz`];
+  const names = [`streamgram-${tag}-portable.tar.gz`, `streamgram-${tag}-tutorials.tar.gz`, `streamgram-${tag}-portable.zip`];
   archive(stage, names[0]);
   archive(videos, names[1]);
+  // Match the source commit timestamp and omit host-specific ZIP metadata.
+  walk(stage, (file) => fs.utimesSync(file, Number(epoch), Number(epoch)));
+  fs.utimesSync(stage, Number(epoch), Number(epoch));
+  // zip updates existing archives, so remove old entries when rebuilding a version.
+  fs.rmSync(path.join(destination, names[2]), { force: true });
+  run('zip', ['-X', '-q', '-r', path.join(destination, names[2]), '.'], stage);
   const sums = names.map((name) => `${crypto.createHash('sha256').update(fs.readFileSync(path.join(destination, name))).digest('hex')}  ${name}`);
   fs.writeFileSync(path.join(destination, 'SHA256SUMS'), sums.join('\n') + '\n');
   console.log(`Packaged ${tag} (${commit.slice(0, 12)}) in ${destination}`);
