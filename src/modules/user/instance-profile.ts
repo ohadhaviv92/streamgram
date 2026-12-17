@@ -1,6 +1,17 @@
 import { NotificationSettings } from "../notifications/dto/notification-settings.dto";
 export type SupportedLanguage = "en" | "he" | "ru" | "ar" | "es";
 
+export interface CustomSeriesEntry {
+  /** Short URL-safe identifier (unique per user). */
+  id: string;
+  /** Canonical Telegram channel or chat ID containing this series. */
+  channelId: string;
+  /** User-facing series title shown in Stremio and used for TMDB poster lookup. */
+  title: string;
+  /** One or more keywords matched against video filenames and captions. */
+  keywords: string[];
+}
+
 /**
  * A single user's persisted entry inside the `users` map.
  */
@@ -21,6 +32,12 @@ export interface UserEntry {
   selectedFolders?: number[];
   /** IDs of selected channels for this user. */
   selectedChannels?: string[];
+  /** Channels selected for native Telegram live broadcasts. */
+  selectedLiveChannels?: string[];
+  /** Channels converted into custom Stremio series catalogs. */
+  selectedSeriesChannels?: string[];
+  /** Custom series extracted from multi-series Telegram channels by keyword. */
+  customSeries?: CustomSeriesEntry[];
 }
 
 /**

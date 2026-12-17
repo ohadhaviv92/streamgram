@@ -1927,4 +1927,94 @@ describe("TelegramNestService - Tag Feature", () => {
       expect(result).toBe("Mission: Impossible (1996)");
     });
   });
+
+  describe("scanChannelVideos with server-side keyword queries", () => {
+    it("invokes messages.Search per cleaned keyword across video and document filters and deduplicates results", async () => {
+      const channel = new Api.Channel({
+        id: bigInt(555),
+        title: "Mixed Mega Channel",
+        photo: new Api.ChatPhotoEmpty(),
+        date: 1700000000,
+        accessHash: bigInt(999),
+      });
+      const makeDocMsg = (id: number, fileName: string, caption: string) =>
+        new Api.Message({
+          id,
+          peerId: new Api.PeerChannel({ channelId: bigInt(555) }),
+          date: 1700000000 + id,
+          message: caption,
+          media: new Api.MessageMediaDocument({
+            document: new Api.Document({
+              id: bigInt(id),
+              accessHash: bigInt(1),
+              fileReference: Buffer.from([]),
+              date: 1700000000,
+              mimeType: "video/mp4",
+              size: bigInt(500_000_000),
+              dcId: 2,
+              attributes: [new Api.DocumentAttributeFilename({ fileName })],
+            }),
+          }),
+        });
+
+      const invoke = jest.fn(async (req: Api.messages.Search) => {
+        if (req.q === "הכבוד של אשרף" && req.filter instanceof Api.InputMessagesFilterVideo) {
+          return new Api.messages.ChannelMessages({
+            pts: 1,
+            count: 1,
+            messages: [makeDocMsg(101, "Eşref.Rüya.S01E01.mp4", "הכבוד של אשרף עונה 1 פרק 1")],
+            topics: [],
+            chats: [],
+            users: [],
+          });
+        }
+        if (req.q === "Eşref Rüya" && req.filter instanceof Api.InputMessagesFilterDocument) {
+          return new Api.messages.ChannelMessages({
+            pts: 1,
+            count: 2,
+            messages: [
+              // Duplicate of 101 + new 102
+              makeDocMsg(101, "Eşref.Rüya.S01E01.mp4", "הכבוד של אשרף עונה 1 פרק 1"),
+              makeDocMsg(102, "Eşref.Rüya.S01E02.mp4", "עונה 1 פרק 2"),
+            ],
+            topics: [],
+            chats: [],
+            users: [],
+          });
+        }
+        return new Api.messages.ChannelMessages({
+          pts: 1,
+          count: 0,
+          messages: [],
+          topics: [],
+          chats: [],
+          users: [],
+        });
+      });
+
+      const fakeClient = {
+        connected: true,
+        getEntity: jest.fn(async () => channel),
+        invoke,
+      } as unknown as TelegramClient;
+
+      jest.spyOn(service as any, "getClientForUser").mockResolvedValue(fakeClient);
+      const clientManager = (service as any).clientManager as TelegramClientManager;
+      jest.spyOn(clientManager, "retainClient").mockReturnValue(() => undefined);
+      jest.spyOn(clientManager, "assertClientUsable").mockImplementation(() => undefined);
+
+      const result = await service.scanChannelVideos("user-a", "session-a", "-100555", {
+        queries: ["הכבוד של אשרף", "Eşref.Rüya", "הכבוד של אשרף"],
+        language: "he",
+      });
+
+      expect(result).not.toBeNull();
+      // 2 unique queries x 2 filters = 4 RPC calls
+      expect(invoke).toHaveBeenCalledTimes(4);
+      const queriedTerms = invoke.mock.calls.map(([req]) => req.q);
+      expect(queriedTerms).toEqual(["הכבוד של אשרף", "הכבוד של אשרף", "Eşref Rüya", "Eşref Rüya"]);
+      expect(result?.videos.map((v) => v.messageId)).toEqual([101, 102]);
+      expect(result?.highestMessageId).toBe(102);
+    });
+  });
 });

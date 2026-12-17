@@ -43,6 +43,8 @@
 
 - 📺 **Stream provider** — open a movie or episode in Stremio or Nuvio to find matching Telegram playback sources using the title's metadata and localized names.
 - 📂 **Channel and folder catalogs** — select Telegram channels or folders in settings and browse their videos as catalogs in your player.
+- 🎞️ **Series channels catalog** — turn any Telegram channel (or extract individual shows from multi-series channels by keyword) into a native Stremio series with automatic seasons, episodes, and TMDB posters — ideal for fixing mismatched or missing TMDB metadata.
+- 🔴 **Live TV catalog** — select Telegram channels and watch their native live broadcasts in Stremio or Nuvio.
 - 🔎 **Global Telegram search** — search from Stremio or Nuvio using exactly the text you type, just like searching in Telegram. Get up to 100 video items, each with one playback stream.
 - 🔗 Install StreamGram using a private `/:userToken/manifest.json` addon URL.
 - 🎬 Use TMDB metadata and localized search terms for movies and series.
@@ -68,7 +70,22 @@ Counts represent application-level RPC invocations, excluding retries internal t
 
 ### 2. Channel and Folder Catalogs — Browse Videos
 
-Select Telegram channels or folders in settings. They appear as catalogs in your player, where you can browse their videos and choose what to watch.
+Select Telegram channels or folders in settings. They appear as **StreamGram — Channels** and **StreamGram — Folders** in your player, where you can browse their videos and choose what to watch.
+
+#### Series Channels — Custom Series from Telegram
+
+Turn Telegram channels directly into browseable series in **StreamGram — Series Channels** with automatic season and episode parsing. This is especially useful when TMDB/Cinemeta has wrong metadata, missing localized titles, or episode-numbering mismatches with Telegram uploads (such as Turkish dramas or localized releases).
+
+- **Dedicated channels:** check any single-show channel under **Series channels** and save to scan its episodes automatically in the background.
+- **Multi-series channels:** click **+ Add custom series** (or **+ Custom series** next to any channel), enter a display name and comma-separated match keywords, and use **Test / Preview** to verify matched seasons and episodes before saving. Multiple shows can be extracted from the same channel with distinct TMDB posters (falling back to the channel photo if unavailable).
+
+#### Live TV — Native Telegram Broadcasts
+
+In account settings, click **Load folders and channels**, select **Live TV channels**, and click **Save catalogs**. They appear in **StreamGram — Live TV** with their Telegram photos. Refresh the addon if the catalog is missing.
+
+Supports native Telegram RTMP broadcasts (e.g. from OBS) with H.264 video and AAC audio. Regular Telegram video chats and external links posted in messages are not supported. Playback uses HLS without transcoding; availability is checked only when opening a channel.
+
+Live playback buffers eight seconds before starting, begins twelve seconds behind the source timestamp, and downloads up to three published segments concurrently. Download timing is logged every thirty segments. Set `LIVE_VIDEO_QUALITY=1` (medium) or `0` (lowest) and restart to reduce bandwidth; the default is `2` (highest).
 
 ### 3. Global Telegram Search — Search What You Type
 
@@ -283,6 +300,7 @@ All values below are optional when using the setup wizard. Saved values in `data
 | `STREAMGRAM_EMBEDDED` | Set to `1` for embedded Node.js hosts; the host owns shutdown and handles startup failures. |
 | `HOST`               | Listen address; defaults to `0.0.0.0`. Use `127.0.0.1` to restrict access to the local machine. |
 | `PORT`               | HTTP port; defaults to `3000`.                                                                       |
+| `LIVE_VIDEO_QUALITY` | Live TV video quality: `2` (highest, default), `1` (medium), or `0` (lowest).                        |
 
 ---
 

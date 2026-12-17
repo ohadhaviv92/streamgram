@@ -656,4 +656,50 @@ describe("TmdbService", () => {
       expect(result.localizedTitle).toBe("Latin Title");
     });
   });
+
+  describe("findSeriesPoster", () => {
+    beforeEach(() => {
+      global.fetch = jest.fn();
+    });
+
+    it("fetches and caches a TMDB series poster, stripping trailing season suffixes", async () => {
+      (global.fetch as jest.Mock).mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          results: [
+            { name: "Other Show", original_name: "Other", poster_path: "/other.jpg" },
+            { name: "גומורה", original_name: "Gomorra", poster_path: "/gomorrah.jpg" },
+          ],
+        }),
+      });
+
+      const poster1 = await service.findSeriesPoster("גומורה עונה 2", "he");
+      const poster2 = await service.findSeriesPoster("גומורה עונה 2", "he");
+
+      expect(poster1).toBe("https://image.tmdb.org/t/p/w500/gomorrah.jpg");
+      expect(poster2).toBe(poster1);
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+      const [requestedUrl] = (global.fetch as jest.Mock).mock.calls[0];
+      expect(decodeURIComponent(requestedUrl)).toContain("query=גומורה");
+      expect(decodeURIComponent(requestedUrl)).not.toContain("עונה");
+    });
+
+    it("returns null gracefully when TMDB is not configured, fails, or has no poster", async () => {
+      const noTokenService = new TmdbService(
+        { get: jest.fn((key: string, def?: string) => (key === "tmdb.bearerToken" ? "" : def)) } as any,
+        new CacheService(createCache(), new ConfigService()),
+      );
+      expect(await noTokenService.findSeriesPoster("Gomorrah", "en")).toBeNull();
+      expect(global.fetch).not.toHaveBeenCalled();
+
+      (global.fetch as jest.Mock).mockRejectedValueOnce(new Error("AbortError"));
+      expect(await service.findSeriesPoster("Timeout Show", "en")).toBeNull();
+
+      (global.fetch as jest.Mock).mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ results: [{ name: "No Poster", poster_path: null }] }),
+      });
+      expect(await service.findSeriesPoster("No Poster", "en")).toBeNull();
+    });
+  });
 });

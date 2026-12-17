@@ -44,11 +44,54 @@ const TITLE_SPLIT_SYMBOLS = [":", "-"];
 // Keep ambiguous episode hits in the ordinary cache so a live tag can supersede them.
 type OrdinarySearchHit = MediaSearchResult | { ambiguous: MediaSearchResult };
 
+interface UserChannelsCursorState {
+  expiresAt: number;
+  sessionKey: string;
+  channels: import("./types").ChannelInfo[];
+  seenIds: Set<string>;
+  seenCursors: Set<string>;
+  stage: "main" | "archived" | "done";
+  offsetDate: number;
+  offsetId: number;
+  offsetPeer: Api.TypeInputPeer;
+  pagesFetched: number;
+  inFlight: Promise<void>;
+}
+
+const USER_CHANNELS_CACHE_TTL_MS = 5 * 60 * 1000;
+const MAX_DIALOG_PAGES = 50;
+
+function normalizeChannelSearch(text: string): string {
+  return text
+    .replace(/[\u0591-\u05C7\u064B-\u065F]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function matchesChannelSearchQuery(
+  channel: Pick<import("./types").ChannelInfo, "id" | "title" | "username">,
+  query: string,
+): boolean {
+  const tokens = normalizeChannelSearch(query).split(" ").filter(Boolean);
+  if (!tokens.length) return true;
+  const textHaystack = normalizeChannelSearch(
+    `${channel.title || ""} ${channel.username ? `@${channel.username} ${channel.username}` : ""}`,
+  );
+  const idStr = String(channel.id).toLowerCase();
+  return tokens.every(
+    (token) =>
+      textHaystack.includes(token) ||
+      ((token.startsWith("-") || /^\d{4,}$/.test(token)) && idStr.includes(token)),
+  );
+}
+
 @Injectable()
 export class TelegramNestService {
   private activeLibraryThumbnails = 0;
   private readonly activeControllers = new Set<AbortController>();
   private readonly downloadCooldowns = new WeakMap<TelegramClient, number>();
+  private readonly userChannelsCache = new Map<string, UserChannelsCursorState>();
   private readonly seriesChatSearchCache = new WeakMap<TelegramClient, Map<string, {
     expiresAt: number;
     channels: Promise<Array<Api.Channel | Api.Chat>>;
@@ -553,6 +596,25 @@ export class TelegramNestService {
     }
 
     return null;
+  }
+
+  private extractDurationFromSearchResult(
+    rawMessage: Api.Message,
+  ): number | undefined {
+    if (
+      rawMessage.media instanceof Api.MessageMediaDocument &&
+      rawMessage.media.document instanceof Api.Document
+    ) {
+      for (const attr of rawMessage.media.document.attributes || []) {
+        if (attr instanceof Api.DocumentAttributeVideo) {
+          const duration = Number(attr.duration);
+          if (Number.isFinite(duration) && duration > 0) {
+            return Math.round(duration);
+          }
+        }
+      }
+    }
+    return undefined;
   }
 
   private getContentTypeFromMessage(message: Message): string {
@@ -2418,68 +2480,308 @@ export class TelegramNestService {
    * @param sessionString - The local instance's session string
    * @returns Array of ChannelInfo objects
    */
+  private getOrCreateChannelsState(
+    userToken: string,
+    sessionString: string,
+  ): UserChannelsCursorState {
+    const now = Date.now();
+    const existing = this.userChannelsCache.get(userToken);
+    if (
+      existing &&
+      existing.expiresAt > now &&
+      existing.sessionKey === sessionString
+    ) {
+      return existing;
+    }
+    const fresh: UserChannelsCursorState = {
+      expiresAt: now + USER_CHANNELS_CACHE_TTL_MS,
+      sessionKey: sessionString,
+      channels: [],
+      seenIds: new Set<string>(),
+      seenCursors: new Set<string>(),
+      stage: "main",
+      offsetDate: 0,
+      offsetId: 0,
+      offsetPeer: new Api.InputPeerEmpty(),
+      pagesFetched: 0,
+      inFlight: Promise.resolve(),
+    };
+    this.userChannelsCache.set(userToken, fresh);
+    return fresh;
+  }
+
+  private advanceDialogStage(state: UserChannelsCursorState): void {
+    if (state.stage === "main") {
+      state.stage = "archived";
+      state.offsetDate = 0;
+      state.offsetId = 0;
+      state.offsetPeer = new Api.InputPeerEmpty();
+    } else {
+      state.stage = "done";
+    }
+  }
+
+  private async fetchNextDialogPage(
+    client: TelegramClient,
+    state: UserChannelsCursorState,
+  ): Promise<void> {
+    if (state.stage === "done") return;
+    if (state.pagesFetched >= MAX_DIALOG_PAGES) {
+      state.stage = "done";
+      return;
+    }
+    const folderId = state.stage === "main" ? 0 : 1;
+    state.pagesFetched++;
+
+    const response = await client.invoke(
+      new Api.messages.GetDialogs({
+        excludePinned: false,
+        folderId,
+        offsetDate: state.offsetDate,
+        offsetId: state.offsetId,
+        offsetPeer: state.offsetPeer,
+        limit: 100,
+        hash: bigInt.zero,
+      }),
+    );
+
+    if (
+      !(
+        response instanceof Api.messages.Dialogs ||
+        response instanceof Api.messages.DialogsSlice
+      )
+    ) {
+      this.advanceDialogStage(state);
+      return;
+    }
+
+    const chatsByKey = new Map<string, Api.TypeChat>();
+    for (const chat of response.chats) {
+      const kind =
+        chat instanceof Api.Channel || chat instanceof Api.ChannelForbidden
+          ? "channel"
+          : "chat";
+      chatsByKey.set(`${kind}:${chat.id}`, chat);
+    }
+    const usersById = new Map<string, Api.TypeUser>();
+    for (const user of response.users) {
+      usersById.set(user.id.toString(), user);
+    }
+    const messageDates = new Map<string, number>();
+    for (const msg of response.messages) {
+      if (msg instanceof Api.Message || msg instanceof Api.MessageService) {
+        if (msg.peerId) {
+          messageDates.set(`${this.peerKey(msg.peerId)}:${msg.id}`, msg.date);
+        }
+      }
+    }
+
+    let lastDialog: Api.Dialog | undefined;
+    let lastInputPeer: Api.TypeInputPeer | undefined;
+    let lastDate = 0;
+
+    for (const dialog of response.dialogs) {
+      if (!(dialog instanceof Api.Dialog)) continue;
+      lastDialog = dialog;
+
+      const peer = dialog.peer;
+      let entity: Api.TypeChat | Api.TypeUser | undefined;
+      if (peer instanceof Api.PeerChannel) {
+        entity = chatsByKey.get(`channel:${peer.channelId}`);
+      } else if (peer instanceof Api.PeerChat) {
+        entity = chatsByKey.get(`chat:${peer.chatId}`);
+      } else if (peer instanceof Api.PeerUser) {
+        entity = usersById.get(peer.userId.toString());
+      }
+
+      if (entity) {
+        const playback = this.playbackPeer(entity, peer);
+        if (playback) {
+          lastInputPeer = this.inputPeer(playback);
+          const msgDate = messageDates.get(
+            `${this.peerKey(peer)}:${dialog.topMessage}`,
+          );
+          if (msgDate) lastDate = msgDate;
+        }
+      }
+
+      if (entity instanceof Api.Channel && !entity.left) {
+        const rawId = entity.id.toString();
+        const id = rawId.startsWith("-100") ? rawId : `-100${rawId}`;
+        if (!state.seenIds.has(id)) {
+          state.seenIds.add(id);
+          state.channels.push({
+            id,
+            title: entity.title || "Unknown Channel",
+            username: entity.username || undefined,
+            memberCount: entity.participantsCount || undefined,
+          });
+        }
+      } else if (entity instanceof Api.Chat && !entity.deactivated && !entity.left) {
+        const rawId = entity.id.toString();
+        const id = rawId.startsWith("-") ? rawId : `-${rawId}`;
+        if (!state.seenIds.has(id)) {
+          state.seenIds.add(id);
+          state.channels.push({
+            id,
+            title: entity.title || "Unknown Chat",
+            memberCount: entity.participantsCount || undefined,
+          });
+        }
+      } else if (entity instanceof Api.User && entity.self) {
+        const id = entity.id.toString();
+        if (!state.seenIds.has(id)) {
+          state.seenIds.add(id);
+          state.channels.push({
+            id,
+            title: "Saved Messages",
+          });
+        }
+      }
+    }
+
+    if (
+      response instanceof Api.messages.Dialogs ||
+      response.dialogs.length < 100 ||
+      !lastDialog ||
+      !lastInputPeer
+    ) {
+      this.advanceDialogStage(state);
+      return;
+    }
+
+    const cursorKey = `${state.stage}:${lastDate}:${lastDialog.topMessage}:${this.peerKey(lastDialog.peer)}`;
+    if (state.seenCursors.has(cursorKey)) {
+      this.advanceDialogStage(state);
+      return;
+    }
+    state.seenCursors.add(cursorKey);
+    state.offsetDate = lastDate;
+    state.offsetId = lastDialog.topMessage;
+    state.offsetPeer = lastInputPeer;
+  }
+
+  /**
+   * Fetch a paginated/searchable slice of the user's joined Telegram channels & groups
+   * (including archived chats) using a 5-minute resumable per-user cursor cache.
+   */
+  async getUserChannelsPage(
+    userToken: string,
+    sessionString: string,
+    options: {
+      offset?: number;
+      limit?: number;
+      query?: string;
+      filter?: (channel: import("./types").ChannelInfo) => boolean;
+      refresh?: boolean;
+      loadAll?: boolean;
+    } = {},
+  ): Promise<{
+    channels: import("./types").ChannelInfo[];
+    hasMore: boolean;
+    totalLoaded: number;
+  }> {
+    const offset = Math.max(0, options.offset ?? 0);
+    const limit = options.loadAll
+      ? Number.MAX_SAFE_INTEGER
+      : Math.min(200, Math.max(1, options.limit ?? 50));
+    const query = (options.query ?? "").trim();
+    const filterFn = options.filter ?? (() => true);
+
+    if (options.refresh) {
+      this.userChannelsCache.delete(userToken);
+    }
+
+    const state = this.getOrCreateChannelsState(userToken, sessionString);
+    const countMatches = () =>
+      state.channels.filter(
+        (ch) => filterFn(ch) && (!query || matchesChannelSearchQuery(ch, query)),
+      ).length;
+
+    const needsMore = () => {
+      if (state.stage === "done") return false;
+      if (options.loadAll || query) return true;
+      return countMatches() < offset + limit + 1;
+    };
+
+    if (needsMore()) {
+      const prev = state.inFlight;
+      let releaseLock!: () => void;
+      state.inFlight = new Promise<void>((resolve) => {
+        releaseLock = resolve;
+      });
+
+      try {
+        await prev;
+        if (needsMore()) {
+          const client = await this.getClientForUser(userToken, sessionString);
+          const release = this.clientManager.retainClient(client);
+          try {
+            while (needsMore() && client.connected) {
+              await this.fetchNextDialogPage(client, state);
+            }
+            state.expiresAt = Date.now() + USER_CHANNELS_CACHE_TTL_MS;
+          } finally {
+            release();
+          }
+        }
+      } catch (error) {
+        if (state.channels.length === 0) {
+          this.userChannelsCache.delete(userToken);
+        }
+        throw error;
+      } finally {
+        releaseLock();
+      }
+    }
+
+    const matched = state.channels.filter(
+      (ch) => filterFn(ch) && (!query || matchesChannelSearchQuery(ch, query)),
+    );
+    const slice = options.loadAll ? matched : matched.slice(offset, offset + limit);
+    const hasMore = options.loadAll
+      ? false
+      : matched.length > offset + limit || state.stage !== "done";
+
+    return {
+      channels: slice,
+      hasMore,
+      totalLoaded: state.channels.length,
+    };
+  }
+
+  /** Fast membership verification for a channel ID using the dialog cache or direct entity lookup. */
+  async hasUserChannelAccess(
+    userToken: string,
+    sessionString: string,
+    channelId: string,
+  ): Promise<boolean> {
+    const cached = this.userChannelsCache.get(userToken);
+    if (cached && cached.expiresAt > Date.now() && cached.seenIds.has(channelId)) {
+      return true;
+    }
+    const info = await this.getChannelById(userToken, sessionString, channelId);
+    return info !== null;
+  }
+
+  /**
+   * Fetch all joined Telegram channels/groups for a user (main + archived).
+   * Shares the 5-minute resumable dialog cache with `getUserChannelsPage`.
+   */
   async getUserChannels(
     userToken: string,
     sessionString: string,
   ): Promise<import("./types").ChannelInfo[]> {
     try {
-      const client = await this.getClientForUser(userToken, sessionString);
-
-      // Fetch dialogs from Telegram API
-      // We limit to 500 dialogs which should cover most users' channels
-      const dialogs = await client.getDialogs({ limit: 500 });
-
-      const channels: import("./types").ChannelInfo[] = [];
-
-      for (const dialog of dialogs) {
-        if (dialog.id === undefined) continue;
-
-        const entity = dialog.entity;
-        let isTargetDialog = false;
-        let channelId = dialog.id.toString();
-        let title = dialog.title || "Unknown Chat";
-        let username = undefined;
-        let memberCount = undefined;
-
-        if (dialog.isChannel && entity instanceof Api.Channel) {
-          isTargetDialog = true;
-          username = (entity as any).username;
-          memberCount = (entity as any).participantsCount;
-          // Ensure ID starts with -100 if it's a channel (should already be true for Grammjs)
-          if (!channelId.startsWith("-100")) {
-            channelId = `-100${channelId}`;
-          }
-        } else if (dialog.isGroup && entity instanceof Api.Chat) {
-          isTargetDialog = true;
-          memberCount = (entity as any).participantsCount;
-          // Regular groups start with -
-          if (!channelId.startsWith("-")) {
-            channelId = `-${channelId}`;
-          }
-        } else if (
-          dialog.isUser &&
-          entity instanceof Api.User &&
-          (entity as any).self
-        ) {
-          isTargetDialog = true;
-          title = "Saved Messages";
-        }
-
-        if (isTargetDialog) {
-          channels.push({
-            id: channelId,
-            title: title,
-            username: username,
-            memberCount: memberCount,
-          });
-        }
-      }
-
+      const { channels } = await this.getUserChannelsPage(
+        userToken,
+        sessionString,
+        { loadAll: true },
+      );
       logger.info(
         { userToken, channelCount: channels.length },
         "Retrieved user channels",
       );
-
       return channels;
     } catch (error) {
       logger.error(
@@ -2717,6 +3019,208 @@ export class TelegramNestService {
       return [];
     } finally {
       // Even early/empty results must not be cached after a client failure.
+      this.clientManager.assertClientUsable(client);
+    }
+  }
+
+  /**
+   * Scan video messages in a Telegram channel using video/document filters.
+   * Supports optional server-side search queries (`queries`), incremental sync via `minId`,
+   * and caps total videos to protect against FloodWait.
+   */
+  async scanChannelVideos(
+    userToken: string,
+    sessionString: string,
+    channelId: string,
+    options: {
+      minId?: number;
+      maxVideos?: number;
+      language?: string;
+      queries?: string[];
+    } = {},
+  ): Promise<{
+    peer: PlaybackPeer;
+    title: string;
+    username?: string;
+    videos: Array<{
+      messageId: number;
+      fileName: string | null;
+      caption: string | null;
+      fileSize: number;
+      mimeType: string | null;
+      uploadedAt?: number;
+      duration?: number;
+      hasSubtitles: boolean;
+      isDubbed: boolean;
+    }>;
+    highestMessageId: number;
+    truncated: boolean;
+  } | null> {
+    const minId = Math.max(0, options.minId ?? 0);
+    const maxVideos = Math.max(1, options.maxVideos ?? 2000);
+    const language = options.language || this.LANGUAGE_CONFIG.preferredLanguage || "en";
+    const normalizedQueries: string[] = [];
+    if (Array.isArray(options.queries) && options.queries.length > 0) {
+      const seenQueries = new Set<string>();
+      for (const raw of options.queries) {
+        const cleaned = String(raw ?? "")
+          .replace(/[._]+/g, " ")
+          .replace(/\s+/g, " ")
+          .trim();
+        if (!cleaned) continue;
+        const key = cleaned.toLowerCase();
+        if (seenQueries.has(key)) continue;
+        seenQueries.add(key);
+        normalizedQueries.push(cleaned);
+      }
+    }
+    const searchQueries = normalizedQueries.length > 0 ? normalizedQueries : [""];
+    const client = await this.getClientForUser(userToken, sessionString);
+    const release = this.clientManager.retainClient(client);
+
+    try {
+      const channel = await client.getEntity(channelId);
+      if (!channel) return null;
+
+      const peer = this.playbackPeer(channel);
+      if (!peer) return null;
+
+      const inputPeer = this.inputPeer(peer);
+      let title = "Unknown Channel";
+      if (channel instanceof Api.User) {
+        title = channel.self
+          ? "Saved Messages"
+          : `${channel.firstName || ""} ${channel.lastName || ""}`.trim() || "Unknown User";
+      } else if ("title" in channel && typeof channel.title === "string") {
+        title = channel.title;
+      }
+      const username = "username" in channel && typeof channel.username === "string"
+        ? channel.username
+        : undefined;
+
+      const seen = new Set<number>();
+      const videos: Array<{
+        messageId: number;
+        fileName: string | null;
+        caption: string | null;
+        fileSize: number;
+        mimeType: string | null;
+        uploadedAt?: number;
+        duration?: number;
+        hasSubtitles: boolean;
+        isDubbed: boolean;
+      }> = [];
+      let highestMessageId = minId;
+      let truncated = false;
+
+      const filters = [
+        new Api.InputMessagesFilterVideo(),
+        new Api.InputMessagesFilterDocument(),
+      ];
+      const maxPagesPerFilter = Math.ceil(maxVideos / 100) + 5;
+
+      for (const searchQuery of searchQueries) {
+        if (!client.connected || videos.length >= maxVideos) break;
+        for (const filter of filters) {
+          if (!client.connected || videos.length >= maxVideos) break;
+          let offsetId = 0;
+
+          for (let page = 0; page < maxPagesPerFilter; page++) {
+            if (!client.connected || videos.length >= maxVideos) break;
+
+            const response = await client.invoke(
+              new Api.messages.Search({
+                peer: inputPeer,
+                q: searchQuery,
+                filter,
+                minDate: 0,
+                maxDate: 0,
+                offsetId,
+                addOffset: 0,
+                limit: 100,
+                maxId: 0,
+                minId,
+                hash: bigInt.zero,
+              }),
+            );
+
+            if (
+              !(
+                response instanceof Api.messages.Messages ||
+                response instanceof Api.messages.MessagesSlice ||
+                response instanceof Api.messages.ChannelMessages
+              )
+            ) {
+              break;
+            }
+
+            const rawMessages = response.messages.filter(
+              (msg): msg is Api.Message => msg instanceof Api.Message,
+            );
+            if (!rawMessages.length) break;
+
+            let minPageId = Infinity;
+            for (const msg of rawMessages) {
+              if (msg.id < minPageId) minPageId = msg.id;
+              if (msg.id <= minId) continue;
+              if (!this.isVideoFromSearchResult(msg)) continue;
+              if (msg.id > highestMessageId) highestMessageId = msg.id;
+              if (seen.has(msg.id)) continue;
+              seen.add(msg.id);
+
+              const fileName = this.extractFileNameFromSearchResult(msg);
+              const caption = msg.message || null;
+              const indicators = this.parseMediaIndicators(
+                `${fileName ?? ""} ${caption ?? ""}`,
+                language,
+              );
+
+              videos.push({
+                messageId: msg.id,
+                fileName,
+                caption,
+                fileSize: this.extractFileSizeFromSearchResult(msg),
+                mimeType: this.extractMimeTypeFromSearchResult(msg),
+                uploadedAt: this.extractUploadDateFromSearchResult(msg),
+                duration: this.extractDurationFromSearchResult(msg),
+                hasSubtitles: indicators.hasSubtitles,
+                isDubbed: indicators.isDubbed,
+              });
+
+              if (videos.length >= maxVideos) {
+                truncated = true;
+                break;
+              }
+            }
+
+            if (rawMessages.length < 100 || !Number.isFinite(minPageId) || minPageId <= minId || (offsetId > 0 && minPageId >= offsetId)) {
+              break;
+            }
+            if (page === maxPagesPerFilter - 1) {
+              truncated = true;
+              break;
+            }
+            offsetId = minPageId;
+          }
+        }
+      }
+
+      logger.info(
+        {
+          userToken,
+          channelId,
+          minId,
+          queryCount: normalizedQueries.length,
+          videoCount: videos.length,
+          highestMessageId,
+          truncated,
+        },
+        "Scanned Telegram channel videos for series index",
+      );
+
+      return { peer, title, username, videos, highestMessageId, truncated };
+    } finally {
+      release();
       this.clientManager.assertClientUsable(client);
     }
   }

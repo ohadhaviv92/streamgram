@@ -33,4 +33,25 @@ export class ChannelsResponseDto {
     required: false,
   })
   catalogUrl?: string;
+
+  @ApiProperty({
+    description: "Whether additional channels can be loaded on scroll",
+    example: true,
+    required: false,
+  })
+  hasMore?: boolean;
+
+  @ApiProperty({
+    description: "Next offset for paginated channel loading",
+    example: 50,
+    required: false,
+  })
+  nextOffset?: number;
+
+  @ApiProperty({
+    description: "All currently selected channel IDs for this account",
+    type: [String],
+    required: false,
+  })
+  selectedIds?: string[];
 }

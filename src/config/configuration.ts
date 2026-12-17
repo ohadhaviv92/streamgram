@@ -18,6 +18,9 @@ export default () => ({
     publicUrl: process.env.PUBLIC_URL || "",
     nodeEnv: process.env.NODE_ENV || "production",
   },
+  live: {
+    videoQuality: /^[012]$/.test(process.env.LIVE_VIDEO_QUALITY || "") ? Number(process.env.LIVE_VIDEO_QUALITY) : 2,
+  },
   tmdb: {
     bearerToken: process.env.TMDB_BEARER_TOKEN || "",
     baseUrl: "https://api.themoviedb.org/3",

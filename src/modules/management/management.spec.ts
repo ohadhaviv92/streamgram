@@ -1,3 +1,5 @@
+import { Api } from "teleproto";
+import bigInt from "big-integer";
 import { securityHeaders } from "../../common/middleware/security-headers";
 import { PasswordResetService } from "./password-reset.service";
 import { NotificationsService } from "../notifications/notifications.service";
@@ -11,6 +13,11 @@ import { join } from "path";
 import { createHash } from "crypto";
 import { RequestValidationPipe } from "../../common/pipes/request-validation.pipe";
 import { StreamHandlerService } from "../stream/stream-handler.service";
+import { LiveService } from "../stream/live.service";
+import {
+  JsonSeriesChannelIndexRepository,
+  SeriesChannelIndexRepository,
+} from "../stream/series-channel-index.repository";
 import { AppModule } from "../../app.module";
 import { InstanceConfigService } from "../user/instance-config.service";
 import { TelegramClientManager } from "../telegram/telegram-client.manager";
@@ -43,15 +50,45 @@ beforeEach(() => {
 afterEach(() => rmSync(directory, { recursive: true, force: true }));
 
 describe("Persistence, passwords and invitations", () => {
-  it("restores backups from the removed catalog without restoring its preferences", async () => {
+  it("persists independent live, series channel, and custom series selections through reconnect and backup restore", async () => {
     const config = instance();
-    const account = config.completeAuthentication({ kind: "admin", id: "owner" }, "+11111", "1", "session");
-    await config.updateUserSelections(account.token, { selectedChannels: ["123"] });
+    const a = config.completeAuthentication({ kind: "admin", id: "admin" }, "+11111", "1", "session-a");
+    const b = config.completeAuthentication({ kind: "admin", id: "admin" }, "+22222", "2", "session-b");
+    expect(config.getUserByToken(a.token)?.selectedLiveChannels).toBeUndefined();
+    const customSeries = [
+      { id: "cs1234", channelId: "-100555", title: "Gomorrah", keywords: ["Gomorrah", "גומורה"] },
+    ];
+    await config.updateUserSelections(a.token, {
+      selectedChannels: ["123"],
+      selectedLiveChannels: ["-1001981952129"],
+      selectedSeriesChannels: ["-100555"],
+      customSeries,
+    });
+    config.completeAuthentication({ kind: "user", id: a.token }, "+11111", "1", "replacement-session");
+    expect(instance().getUserByToken(a.token)).toMatchObject({
+      selectedLiveChannels: ["-1001981952129"],
+      selectedSeriesChannels: ["-100555"],
+      customSeries,
+    });
+    expect(config.getUserByToken(b.token)?.selectedLiveChannels).toBeUndefined();
     const backup = JSON.parse(config.exportRaw());
-    backup.users[account.token].selectedLiveChannels = ["-1001981952129"];
+    await config.updateUserSelections(a.token, {
+      selectedLiveChannels: [],
+      selectedSeriesChannels: [],
+      customSeries: [],
+    });
     await config.importRaw(backup);
-    expect(config.getUserByToken(account.token)).toMatchObject({ token: account.token, selectedChannels: ["123"] });
-    expect(config.getUserByToken(account.token)).not.toHaveProperty("selectedLiveChannels");
+    expect(config.getUserByToken(a.token)).toMatchObject({
+      selectedChannels: ["123"],
+      selectedLiveChannels: ["-1001981952129"],
+      selectedSeriesChannels: ["-100555"],
+      customSeries,
+      sessionString: "replacement-session",
+    });
+    const bad = JSON.parse(config.exportRaw());
+    bad.users[a.token].selectedLiveChannels = ["https://example.test/stream"];
+    await expect(config.importRaw(bad)).rejects.toThrow();
+    expect(config.getUserByToken(a.token)?.selectedLiveChannels).toEqual(["-1001981952129"]);
   });
 
   it("fills unnamed accounts from Telegram and preserves custom and invitation names", () => {
@@ -433,9 +470,11 @@ describe("HTTP management and personal access", () => {
     disconnectAll: jest.fn().mockResolvedValue(undefined),
     getActiveClientCount: () => 0,
     getOrInitializeClient: jest.fn(),
+    retainClient: jest.fn(() => jest.fn()),
   };
   const telegram = {
     checkTelegramConnection: jest.fn().mockResolvedValue(true),
+    searchLibrary: jest.fn().mockResolvedValue([]),
     getUserFolders: jest.fn().mockResolvedValue([]),
     getUserChannels: jest.fn().mockResolvedValue([]),
     getCacheStats: () => ({}),
@@ -483,10 +522,14 @@ describe("HTTP management and personal access", () => {
     };
   }
   beforeEach(async () => {
+    clients.getOrInitializeClient.mockReset();
+    clients.retainClient.mockReset().mockImplementation(() => jest.fn());
     config = instance();
     const module = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(InstanceConfigService)
       .useValue(config)
+      .overrideProvider(SeriesChannelIndexRepository)
+      .useValue(new JsonSeriesChannelIndexRepository(join(directory, "series-index.json")))
       .overrideProvider(TelegramNestService)
       .useValue(telegram)
       .overrideProvider(TelegramClientManager)
@@ -515,15 +558,128 @@ describe("HTTP management and personal access", () => {
     jest.restoreAllMocks();
     await app.close();
   });
-  it("does not advertise or expose the removed live catalog", async () => {
-    const account = config.completeAuthentication({ kind: "admin", id: "owner" }, "+11111", "1", "session");
-    const manifest = await request(`/${account.token}/manifest.json`);
-    expect(manifest.status).toBe(200);
-    expect(manifest.data.types).not.toContain("tv");
-    expect(manifest.data.idPrefixes).not.toContain("tg_live_");
-    expect(manifest.data.catalogs.some((catalog: { id: string }) => catalog.id === "telegram_live")).toBe(false);
-    expect((await request("/live-channels")).status).toBe(404);
-    expect((await request(`/${account.token}/live/-1001981952129/index.m3u8`)).status).toBe(404);
+  it("uses persisted account settings for Telegram search queries", async () => {
+    const account = config.completeAuthentication({ kind: "admin", id: "admin" }, "+11111", "1", "session-a");
+    config.updatePersonal(account.token, { language: "he" });
+    await config.updateUserSelections(account.token, { selectedChannels: ["123"], selectedLiveChannels: ["-1001981952129"] });
+    const search = jest.spyOn(telegram, "searchLibrary").mockResolvedValueOnce([]);
+    const query = "מסי + 100% / : & = ? #";
+    const response = await request(`/${account.token}/catalog/movie/tg_library/search=${encodeURIComponent(query)}.json`);
+    expect(response.status).toBe(200);
+    expect(response.data).toEqual({ metas: [] });
+    expect(search).toHaveBeenCalledWith(expect.objectContaining({ token: account.token, language: "he", selected_channels: JSON.stringify(["123"]) }), query);
+    expect(config.getUserByToken(account.token)?.selectedLiveChannels).toEqual(["-1001981952129"]);
+  });
+  it("serves a playable live playlist and MP4 assets using persisted account selections", async () => {
+    const account = config.completeAuthentication({ kind: "admin", id: "admin" }, "+11111", "1", "session-a");
+    const channelId = "-1001981952129";
+    await config.updateUserSelections(account.token, { selectedLiveChannels: [channelId] });
+    const call = new Api.InputGroupCall({ id: bigInt(10), accessHash: bigInt(20) });
+    const entity = new Api.Channel({ id: bigInt("1981952129"), title: "Synthetic live channel" } as never);
+    const header = Buffer.from("0d812ea1036d7034000000000100000000000000000000000000000000000000", "hex");
+    const media = Buffer.concat([header, readFileSync(join(__dirname, "../stream/fixtures/live-synthetic.mp4"))]);
+    const send = jest.fn(async (rpc: Api.AnyRequest) => {
+      if (rpc instanceof Api.phone.GetGroupCallStreamChannels) return new Api.phone.GroupCallStreamChannels({
+        channels: [new Api.GroupCallStreamChannel({ channel: 1, scale: 0, lastTimestampMs: bigInt(Date.now()) })],
+      });
+      if (rpc instanceof Api.upload.GetFile) return new Api.upload.File({ bytes: media } as never);
+      throw new Error("Unexpected synthetic media request");
+    });
+    const invoke = jest.fn(async (rpc: Api.AnyRequest) => {
+      if (rpc instanceof Api.channels.GetFullChannel) return { fullChat: new Api.ChannelFull({ call } as never) };
+      if (rpc instanceof Api.phone.GetGroupCall) return { call: new Api.GroupCall({ id: call.id, rtmpStream: true, streamDcId: 4 } as never) };
+      if (rpc instanceof Api.phone.JoinGroupCall) return new Api.Updates({ updates: [new Api.UpdateGroupCallConnection({ params: new Api.DataJSON({ data: '{"stream":true,"rtmp":true}' }) })] } as never);
+      return {};
+    });
+    const release = jest.fn();
+    jest.spyOn(clients, "retainClient").mockReturnValue(release);
+    jest.spyOn(clients, "getOrInitializeClient").mockResolvedValue({
+      connected: true, invoke,
+      getDialogs: async () => [{ entity }], getEntity: async () => entity,
+      getInputEntity: async () => new Api.InputPeerChannel({ channelId: entity.id, accessHash: bigInt(20) }),
+      _leaseSender: async () => ({ sender: { send, isConnected: () => true }, release: jest.fn() }),
+      onDisconnect: () => jest.fn(),
+    });
+    const playlistPath = `/${account.token}/live/${channelId}/index.m3u8`;
+    const playlist = await request(playlistPath);
+    expect(playlist.status).toBe(200);
+    expect(playlist.data).toContain("#EXTM3U");
+    expect(playlist.data.match(/#EXTINF/g).length).toBeGreaterThanOrEqual(8);
+    const init = playlist.data.match(/URI="([^"]+)"/)[1];
+    const segment = playlist.data.split("\n").find((line: string) => line.endsWith(".m4s"));
+    for (const filename of [init, segment]) {
+      const response = await fetch(`${base}/${account.token}/live/${channelId}/${filename}`);
+      expect(response.status).toBe(200);
+      expect((await response.arrayBuffer()).byteLength).toBeGreaterThan(100);
+    }
+    expect(release).not.toHaveBeenCalled();
+    config.deleteUser(account.token);
+    expect((await request(playlistPath)).status).toBe(401);
+  });
+  it("guards live selections and routes the separate Live TV catalog without video-file searches", async () => {
+    const a = config.completeAuthentication({ kind: "admin", id: "admin" }, "+11111", "1", "session-a");
+    const b = config.completeAuthentication({ kind: "admin", id: "admin" }, "+22222", "2", "session-b");
+    const channelId = "-1001981952129";
+    const headers = { authorization: `Bearer ${a.token}` };
+    expect((await request("/live-channels")).status).toBe(401);
+    expect((await request("/live-channels", "POST", { channelIds: [channelId] })).status).toBe(401);
+    telegram.getUserChannels.mockResolvedValueOnce([{ id: channelId, title: "Live TV" }, { id: "123", title: "User" }]);
+    expect((await request("/live-channels", "GET", undefined, headers)).data.channels).toEqual([{ id: channelId, title: "Live TV", isSelected: false }]);
+    for (const channelIds of [["-1981952129"], [channelId, channelId], [123], ["https://example.test"]]) {
+      expect((await request("/live-channels", "POST", { channelIds }, headers)).status).toBe(400);
+    }
+    expect((await request("/live-channels", "POST", { channelIds: [channelId], selectedChannels: [] }, headers)).status).toBe(400);
+    expect((await request("/live-channels", "POST", { channelIds: [channelId] }, { ...headers, origin: "https://evil.example" })).status).toBe(403);
+    telegram.getUserChannels.mockResolvedValueOnce([{ id: channelId, title: "Live TV" }]);
+    expect((await request("/live-channels", "POST", { channelIds: [channelId] }, headers)).status).toBe(200);
+    expect(config.getUserByToken(a.token)?.selectedLiveChannels).toEqual([channelId]);
+    expect(config.getUserByToken(b.token)?.selectedLiveChannels).toBeUndefined();
+    const manifest = await request(`/${a.token}/manifest.json`);
+    expect(manifest.data.catalogs).toContainEqual({ id: "telegram_live", type: "tv", name: "StreamGram — Live TV" });
+    expect(manifest.data.catalogs).toContainEqual({ id: "telegram_channels", type: "movie", name: "StreamGram — Channels" });
+    expect(manifest.data.catalogs).toContainEqual({ id: "telegram_series", type: "series", name: "StreamGram — Series Channels", extra: [{ name: "search", isRequired: false }] });
+    expect(manifest.data.catalogs).toContainEqual({ id: "telegram_folders", type: "series", name: "StreamGram — Folders" });
+    expect(manifest.data.types).toContain("tv");
+    expect(manifest.data.idPrefixes).toContain("tg_live_");
+    expect(manifest.data.idPrefixes).toContain("tg_series_");
+    const catalog = await request(`/${a.token}/catalog/tv/telegram_live.json`);
+    expect(catalog.data.metas).toHaveLength(1);
+    expect(catalog.data.metas[0].id).toBe(`tg_live_${channelId}`);
+    expect(catalog.data.metas[0].type).toBe("tv");
+    expect(catalog.data.metas[0].behaviorHints.isLive).toBe(true);
+    expect((await request(`/${a.token}/meta/tv/tg_live_${channelId}.json`)).data.meta.type).toBe("tv");
+    const legacy = await request(`/${a.token}/catalog/movie/telegram_live.json`);
+    expect(legacy.data.metas[0].type).toBe("movie");
+    expect((await request(`/${a.token}/meta/movie/tg_live_${channelId}.json`)).data.meta.type).toBe("movie");
+    expect((await request(`/${a.token}/catalog/series/telegram_live.json`)).status).toBe(404);
+    expect((await request(`/${b.token}/catalog/movie/telegram_live.json`)).data).toEqual({ metas: [] });
+    expect((await request(`/${b.token}/meta/movie/tg_live_${channelId}.json`)).data).toEqual({ meta: null });
+    expect((await request(`/${a.token}/stream/movie/tg_live_${channelId}.json`)).data).toEqual({ streams: [] });
+    const liveStreams = { streams: [{ name: "Live", title: "Live", url: `${base}/live.m3u8`, behaviorHints: { notWebReady: true } }] };
+    const streams = jest.spyOn(app.get(LiveService), "streams").mockResolvedValueOnce(liveStreams);
+    expect((await request(`/${a.token}/stream/tv/tg_live_${channelId}.json`)).data).toEqual(liveStreams);
+    expect(streams).toHaveBeenCalledWith(expect.objectContaining({ token: a.token }), channelId, `${base}/${a.token}`);
+    expect((await request(`/${a.token}/stream/series/tg_live_${channelId}.json`)).data).toEqual({ streams: [] });
+    expect((await request(`/${b.token}/live/${channelId}/index.m3u8`)).status).toBe(404);
+    expect((await request(`/unknown-account/live/${channelId}/index.m3u8`)).status).toBe(401);
+    expect((await request("/live-channels", "POST", { channelIds: [] }, headers)).status).toBe(200);
+  });
+  it("serves private live channel thumbnails and falls back when a channel has no photo", async () => {
+    const account = config.completeAuthentication({ kind: "admin", id: "admin" }, "+11111", "1", "session-a");
+    const channelId = "-1001981952129";
+    await config.updateUserSelections(account.token, { selectedLiveChannels: [channelId] });
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
+    jest.spyOn(app.get(LiveService), "thumbnail").mockResolvedValueOnce(jpeg).mockResolvedValueOnce(null);
+    const path = `/${account.token}/live/${channelId}/thumbnail.jpg`;
+    const photo = await fetch(base + path);
+    expect(photo.status).toBe(200);
+    expect(photo.headers.get("content-type")).toContain("image/jpeg");
+    expect(photo.headers.get("cache-control")).toBe("private, max-age=300");
+    expect(Buffer.from(await photo.arrayBuffer())).toEqual(jpeg);
+    const fallback = await request(path);
+    expect(fallback.status).toBe(302);
+    expect(fallback.location).toBe(`${base}/logo-icon-only.png`);
+    expect((await request(`/unknown-account/live/${channelId}/thumbnail.jpg`)).status).toBe(401);
   });
   it.each([
     ["/admin/accounts", "GET"],

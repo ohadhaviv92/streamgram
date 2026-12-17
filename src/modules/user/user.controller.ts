@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -6,16 +7,23 @@ import {
   HttpStatus,
   Post,
   Put,
+  Query,
   Req,
   UseGuards,
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { Request } from "express";
+import { ApiOperation, ApiResponse } from "@nestjs/swagger";
 import { CacheService } from "../cache/cache.service";
-import { TelegramNestService } from "../telegram/telegram.service";
+import {
+  matchesChannelSearchQuery,
+  TelegramNestService,
+} from "../telegram/telegram.service";
+import { ChannelInfo } from "../telegram/types";
 import { InstanceConfigService } from "./instance-config.service";
 import { UserService } from "./user.service";
 import { UpdateChannelsDto } from "./dto/update-channels.dto";
+import { UpdateLiveChannelsDto } from "./dto/update-live-channels.dto";
 import { UpdateFoldersDto } from "./dto/update-folders.dto";
 import { UpdateSettingsDto } from "./dto/update-settings.dto";
 import { ChannelsResponseDto } from "./dto/channels-response.dto";
@@ -174,29 +182,103 @@ export class UserController {
     }
   }
 
+  private parseChannelQuery(offsetRaw?: string, limitRaw?: string, qRaw?: string) {
+    const parsedOffset = Number(offsetRaw);
+    const parsedLimit = Number(limitRaw);
+    const offset = Number.isInteger(parsedOffset) && parsedOffset >= 0 ? parsedOffset : 0;
+    const limit = Number.isInteger(parsedLimit) && parsedLimit >= 1 ? Math.min(200, parsedLimit) : 50;
+    const query = typeof qRaw === "string" ? qRaw.trim().slice(0, 120) : "";
+    const paged = offsetRaw !== undefined || limitRaw !== undefined || query.length > 0;
+    return { offset, limit, query, paged };
+  }
+
+  private async loadChannelSlice(
+    token: string,
+    sessionString: string,
+    params: { offset: number; limit: number; query: string; paged: boolean },
+    filter?: (channel: ChannelInfo) => boolean,
+  ): Promise<{ channels: ChannelInfo[]; hasMore: boolean; nextOffset: number }> {
+    const filterFn = filter ?? (() => true);
+    if (typeof this.telegramService.getUserChannelsPage === "function") {
+      const page = await this.telegramService.getUserChannelsPage(token, sessionString, {
+        offset: params.offset,
+        limit: params.limit,
+        query: params.query,
+        filter: filterFn,
+        loadAll: !params.paged,
+      });
+      return {
+        channels: page.channels,
+        hasMore: page.hasMore,
+        nextOffset: params.offset + page.channels.length,
+      };
+    }
+    const all = (await this.telegramService.getUserChannels(token, sessionString)).filter(
+      (ch) => filterFn(ch) && (!params.query || matchesChannelSearchQuery(ch, params.query)),
+    );
+    const slice = params.paged ? all.slice(params.offset, params.offset + params.limit) : all;
+    return {
+      channels: slice,
+      hasMore: params.paged && all.length > params.offset + params.limit,
+      nextOffset: params.offset + slice.length,
+    };
+  }
+
   @Get("channels")
   @HttpCode(HttpStatus.OK)
-  async getChannels(@Req() request: Request): Promise<ChannelsResponseDto> {
+  async getChannels(
+    @Req() request: Request,
+    @Query("offset") offsetRaw?: string,
+    @Query("limit") limitRaw?: string,
+    @Query("q") qRaw?: string,
+  ): Promise<ChannelsResponseDto> {
     const profile = request.user;
+    const params = this.parseChannelQuery(offsetRaw, limitRaw, qRaw);
     try {
-      const allChannels = await this.telegramService.getUserChannels(
-        profile.token,
-        profile.session_string,
-      );
       const selectedIds = await this.userService.getSelectedChannels(
         profile.token,
       );
+      const page = await this.loadChannelSlice(
+        profile.token,
+        profile.session_string,
+        params,
+      );
+      const list: ChannelInfo[] = [...page.channels];
+      if (params.offset === 0 && !params.query) {
+        const missingSelected = selectedIds.filter(
+          (id) => !list.some((ch) => ch.id === id),
+        );
+        if (missingSelected.length) {
+          const resolved = await Promise.all(
+            missingSelected.map(async (id) => {
+              const info =
+                typeof this.telegramService.getChannelById === "function"
+                  ? await this.telegramService.getChannelById(
+                      profile.token,
+                      profile.session_string,
+                      id,
+                    )
+                  : null;
+              return info || { id, title: `Channel ${id}` };
+            }),
+          );
+          list.unshift(...resolved);
+        }
+      }
       const baseUrl = this.getBaseUrl(request);
 
       return {
         success: true,
-        channels: allChannels.map((channel) => ({
+        channels: list.map((channel) => ({
           id: channel.id,
           title: channel.title,
           username: channel.username,
           memberCount: channel.memberCount,
           isSelected: selectedIds.includes(channel.id),
         })),
+        hasMore: page.hasMore,
+        nextOffset: page.nextOffset,
+        selectedIds,
         catalogUrl: `${baseUrl}/${profile.token}/catalog/movie/telegram_channels.json`,
       };
     } catch (error) {
@@ -233,6 +315,85 @@ export class UserController {
       );
       return { success: false, message: "Failed to update channels" };
     }
+  }
+
+  @Get("live-channels")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "List Telegram channels and this account's independent Live TV selections" })
+  @ApiResponse({ status: 200, type: ChannelsResponseDto })
+  async getLiveChannels(
+    @Req() request: Request,
+    @Query("offset") offsetRaw?: string,
+    @Query("limit") limitRaw?: string,
+    @Query("q") qRaw?: string,
+  ): Promise<ChannelsResponseDto> {
+    const profile = request.user;
+    const params = this.parseChannelQuery(offsetRaw, limitRaw, qRaw);
+    const selected = this.instanceConfig.getUserByToken(profile.token)?.selectedLiveChannels ?? [];
+    const page = await this.loadChannelSlice(
+      profile.token,
+      profile.session_string,
+      params,
+      (channel) => /^-100[1-9]\d*$/.test(channel.id),
+    );
+    const available: ChannelInfo[] = [...page.channels];
+    if (params.offset === 0 && !params.query) {
+      // Retain inaccessible/offline or older selections so they stay visible and deselectable.
+      for (const id of selected) {
+        if (!available.some((channel) => channel.id === id)) {
+          const info =
+            typeof this.telegramService.getChannelById === "function"
+              ? await this.telegramService.getChannelById(
+                  profile.token,
+                  profile.session_string,
+                  id,
+                )
+              : null;
+          available.unshift(info || { id, title: `Channel ${id}` });
+        }
+      }
+    }
+    return {
+      success: true,
+      channels: available.map((channel) => ({ ...channel, isSelected: selected.includes(channel.id) })),
+      hasMore: page.hasMore,
+      nextOffset: page.nextOffset,
+      selectedIds: selected,
+      catalogUrl: `${this.getBaseUrl(request)}/${profile.token}/catalog/tv/telegram_live.json`,
+    };
+  }
+
+  @Post("live-channels")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "Save the account's selected Live TV channels" })
+  @ApiResponse({ status: 200, type: SettingsResponseDto })
+  async updateLiveChannels(@Body() body: UpdateLiveChannelsDto, @Req() request: Request): Promise<SettingsResponseDto> {
+    const profile = request.user;
+    const previous = this.instanceConfig.getUserByToken(profile.token)?.selectedLiveChannels ?? [];
+    const newlyAdded = body.channelIds.filter((id) => !previous.includes(id));
+    if (newlyAdded.length) {
+      if (typeof this.telegramService.hasUserChannelAccess === "function") {
+        const checks = await Promise.all(
+          newlyAdded.map((id) =>
+            this.telegramService.hasUserChannelAccess(
+              profile.token,
+              profile.session_string,
+              id,
+            ),
+          ),
+        );
+        if (checks.some((allowed) => !allowed)) {
+          throw new BadRequestException("Select channels available to this Telegram account");
+        }
+      } else {
+        const available = await this.telegramService.getUserChannels(profile.token, profile.session_string);
+        if (newlyAdded.some((id) => !available.some((channel) => channel.id === id))) {
+          throw new BadRequestException("Select channels available to this Telegram account");
+        }
+      }
+    }
+    await this.instanceConfig.updateUserSelections(profile.token, { selectedLiveChannels: body.channelIds });
+    return { success: true, message: "Live TV channels saved", catalogUrl: `${this.getBaseUrl(request)}/${profile.token}/catalog/tv/telegram_live.json` };
   }
 
   private getBaseUrl(request: Request): string {

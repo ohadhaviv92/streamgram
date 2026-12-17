@@ -1,12 +1,15 @@
-import { removeLegacyLiveSelections } from "../../user/legacy-config";
 import { NotificationSettingsDto, validateNotificationSettings } from "../../notifications/dto/notification-settings.dto";
 import { plainToInstance, Type } from "class-transformer";
 import { BadRequestException } from "@nestjs/common";
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  ArrayUnique,
   IsArray,
   IsBoolean,
   IsIn,
   IsInt,
+  IsNotEmpty,
   IsObject,
   IsOptional,
   IsString,
@@ -23,10 +26,24 @@ import {
   validateSync,
 } from "class-validator";
 import {
+  CustomSeriesEntry,
   PersistedInstanceConfig,
   SupportedLanguage,
   UserEntry,
 } from "../../user/instance-profile";
+
+class ImportCustomSeriesDto implements CustomSeriesEntry {
+  @IsString() @Matches(/^[A-Za-z0-9_-]{4,48}$/) id: string;
+  @IsString() @Matches(/^-?[1-9]\d{0,19}$/) channelId: string;
+  @IsString() @IsNotEmpty() @MaxLength(120) title: string;
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(10)
+  @IsString({ each: true })
+  @IsNotEmpty({ each: true })
+  @MaxLength(80, { each: true })
+  keywords: string[];
+}
 
 class ImportUserDto implements UserEntry {
   @IsOptional() @IsInt() @Min(0) @Max(8640000000000000) createdAt?: number;
@@ -41,6 +58,26 @@ class ImportUserDto implements UserEntry {
   @IsString({ each: true })
   @IsOptional()
   selectedChannels?: string[];
+  @IsArray()
+  @ArrayMaxSize(100)
+  @ArrayUnique()
+  @IsString({ each: true })
+  @Matches(/^-100[1-9]\d{0,16}$/, { each: true })
+  @IsOptional()
+  selectedLiveChannels?: string[];
+  @IsArray()
+  @ArrayMaxSize(100)
+  @ArrayUnique()
+  @IsString({ each: true })
+  @Matches(/^-?[1-9]\d{0,19}$/, { each: true })
+  @IsOptional()
+  selectedSeriesChannels?: string[];
+  @IsArray()
+  @ArrayMaxSize(100)
+  @ValidateNested({ each: true })
+  @Type(() => ImportCustomSeriesDto)
+  @IsOptional()
+  customSeries?: CustomSeriesEntry[];
 }
 @ValidatorConstraint({ name: "usersMap", async: false })
 class UsersMap implements ValidatorConstraintInterface {
@@ -62,6 +99,14 @@ class UsersMap implements ValidatorConstraintInterface {
       if (
         validateSync(user, { whitelist: true, forbidNonWhitelisted: true })
           .length
+      )
+        return false;
+      if (
+        user.customSeries &&
+        (new Set(user.customSeries.map((item) => item.id)).size !== user.customSeries.length ||
+          user.customSeries.some(
+            (item) => !item.title.trim() || item.keywords.some((kw) => !kw.trim()),
+          ))
       )
         return false;
       const identity = user.telegramId || user.phone.replace(/\D/g, "");
@@ -115,7 +160,7 @@ export class ImportConfigDto {
 export function validateBackup(incoming: unknown): PersistedInstanceConfig {
   if (!incoming || typeof incoming !== "object" || Array.isArray(incoming))
     throw new BadRequestException("Invalid backup");
-  const parsed = plainToInstance(ImportConfigDto, removeLegacyLiveSelections(incoming));
+  const parsed = plainToInstance(ImportConfigDto, incoming);
   if (
     validateSync(parsed, { whitelist: true, forbidNonWhitelisted: true }).length
   )
