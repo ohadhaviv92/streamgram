@@ -1,64 +1,16 @@
 import "reflect-metadata";
 import "dotenv/config";
-import { ConfigService } from "@nestjs/config";
-import { NestFactory } from "@nestjs/core";
-import { RequestValidationPipe } from "./common/pipes/request-validation.pipe";
-import { SwaggerModule, DocumentBuilder } from "@nestjs/swagger";
-import { securityHeaders } from "./common/middleware/security-headers";
-import { AppModule } from "./app.module";
+import { startStreamGram } from "./bootstrap";
 import { logger } from "./logger";
-import { InstanceConfigService } from "./modules/user/instance-config.service";
 
-async function bootstrap() {
-  const app = await NestFactory.create(AppModule, {
-    cors: {
-      origin: "*",
-      credentials: false,
-    },
-    logger: ["error", "warn", "log"],
-  });
-  app.enableShutdownHooks();
-  app.use(securityHeaders);
+const embedded = process.env.STREAMGRAM_EMBEDDED === "1";
 
-  // Enable validation globally
-  app.useGlobalPipes(new RequestValidationPipe());
+/** Await this in embedded hosts; call app.close() when the host stops StreamGram. */
+export const startup = startStreamGram({ embedded });
 
-  // Setup Swagger
-  const config = new DocumentBuilder()
-    .setTitle("StreamGram API")
-    .setDescription("Search and stream movies/series directly from Telegram")
-    .setVersion("1.0.0")
-    .addTag("Stream", "Stream operations for movies and series")
-    .addTag("Health & Cache", "Health checks and cache management")
-    .addTag("Channels", "Telegram channel management")
-    .build();
-
-  const document = SwaggerModule.createDocument(app, config);
-  SwaggerModule.setup("api", app, document);
-
-  const configService = app.get(ConfigService);
-  const host = configService.get<string>("server.host", "0.0.0.0");
-  const port = configService.get<number>("server.port", 3000);
-
-  await app.listen(port, host);
-
-  const dashboardUrl = (
-    app.get(InstanceConfigService).getConfig().publicUrl ||
-    `http://localhost:${port}`
-  ).replace(/\/+$/, "");
-
-  logger.info(
-    {
-      port,
-      host,
-      dashboard: `${dashboardUrl}/`,
-      swagger: `http://${host === "0.0.0.0" ? "localhost" : host}:${port}/api`,
-    },
-    "NestJS server started",
-  );
-}
-
-bootstrap().catch((error) => {
+// Handle failures even for legacy hosts that import main.js without awaiting startup.
+// The exported promise still rejects, so modern hosts can observe the original error.
+void startup.catch((error) => {
   logger.error({ err: error }, "Failed to start server");
-  process.exit(1);
+  if (!embedded) process.exit(1);
 });
