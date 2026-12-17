@@ -1,4 +1,5 @@
 import express from "express";
+import fs from "fs";
 import { AddressInfo } from "net";
 import { get, request, Server } from "http";
 import { StreamController } from "./stream.controller";
@@ -51,6 +52,17 @@ describe("Tag instruction screen", () => {
     const { controller, response } = setup(true);
     await controller.sendTag("tt1234567", { user: { token: "account-1", language } } as Request, response as unknown as Response);
     expect(response.redirect).toHaveBeenCalledWith(302, "https://test.example.com/streamgram/assets/tag-assistant/instructions-en.mp4");
+  });
+
+  it("uses the instruction image when optional videos are not installed", async () => {
+    const exists = jest.spyOn(fs, "existsSync").mockReturnValue(false);
+    try {
+      const { controller, response } = setup(true);
+      await controller.sendTag("tt1234567", { user: { token: "account-1", language: "he" } } as Request, response as unknown as Response);
+      expect(response.redirect).toHaveBeenCalledWith(302, "https://test.example.com/streamgram/assets/tag-assistant/instructions-he.png");
+    } finally {
+      exists.mockRestore();
+    }
   });
 
   it("does not show a success screen when Telegram rejects the message", async () => {

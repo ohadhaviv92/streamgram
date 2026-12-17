@@ -296,6 +296,43 @@ See [authentication and access documentation](docs/AUTHENTICATION.md) for detail
 
 ---
 
+## Release packages
+
+Versioned GitHub Releases can include `streamgram-vX.Y.Z-portable.tar.gz`,
+`streamgram-vX.Y.Z-tutorials.tar.gz`, and `SHA256SUMS`. The portable archive
+contains compiled JavaScript (`dist`), production dependencies, and the web UI.
+No pnpm install or TypeScript compilation is needed after extraction.
+
+Use Node.js **20.19.0 or newer**. Extract into a dedicated directory and run:
+
+```sh
+node dist/main.js
+```
+
+Open `http://localhost:3000/` to complete setup. The normal configuration,
+private account links, and Docker installation method continue to work.
+Optional tutorial videos are separate: extract the matching tutorials archive
+into the same installation directory to restore them. Without videos, the tag
+assistant redirects to a still instruction image; clients requiring a playable
+video should install the videos asset.
+
+Releases are built on Linux, reject symlinks and native runtime binaries, and
+are smoke-tested on Linux, macOS, and Windows with Node 20, 22, and 24 before
+publication. Embedded tvOS needs its own host runtime and device validation;
+passing server smoke tests does not establish iPhone or Apple TV support.
+
+To update, stop the server, extract the new version into a separate directory,
+copy your private `data/` directory (and `.env`, if used), then start the new
+version. Keep a backup; do not run two copies against the same data directory.
+Publishing a release does not automatically update an installed server.
+
+Maintainers: run `pnpm run package:release` on Linux with GNU tar to create
+artifacts locally. Push a version tag matching `package.json` (for example,
+`v0.2.0-beta.1`) to build, validate, and publish it. Prerelease tags produce
+prereleases. Manual workflow runs build and test artifacts without publishing.
+Versioned release assets are not overwritten on reruns. Checksums and
+`streamgram-release.json` identify the package version and source commit.
+
 ## Contributing
 
 Bug reports, fixes, translations, tests, and documentation improvements are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for Node.js/pnpm prerequisites, development setup, code conventions, validation commands, and the pull request process.
