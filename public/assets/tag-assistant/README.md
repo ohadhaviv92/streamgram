@@ -10,7 +10,7 @@ Five-hour HLS VOD instruction screens. Each language has one ten-second 1920x108
 
 Segment paths are relative to the playlist and contain no account tokens. Playlists and media use HLS/MPEG-TS content types; segment responses support byte ranges. No runtime FFmpeg dependency.
 
-Source PNGs remain available. Release archives include the playlists and segments, without long MP4s or a separate tutorials asset. Test actual playback, segment transitions, pause/resume, and seeking in Stremio desktop and Android TV before deploying broadly. Apple device compatibility is validated by the embedding application.
+Source PNGs remain available. The playlists and small segments replace the long MP4s in the application's assets. Test actual playback, segment transitions, pause/resume, and seeking in Stremio desktop and Android TV before deploying broadly. Apple device compatibility is validated by the embedding application.
 
 The tag action selects the authenticated account's addon language (en, he, ru, ar, es). Missing or unknown languages fall back to English. Hebrew and Arabic use right-to-left layouts. Recent tags remain deduplicated for five minutes; failed sends return HTTP 503 rather than showing success.
 

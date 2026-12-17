@@ -26,7 +26,6 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "package:release": "node scripts/package-release.cjs",
     "start": "pnpm run build && node dist/main.js",
     "start:dev": "tsc -p tsconfig.json --watch & node dist/main.js",
     "start:debug": "node --inspect dist/main.js",

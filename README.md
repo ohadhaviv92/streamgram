@@ -299,54 +299,6 @@ See [authentication and access documentation](docs/AUTHENTICATION.md) for detail
 
 ---
 
-## Release packages
-
-Versioned GitHub Releases can include `streamgram-vX.Y.Z-portable.tar.gz`,
-`streamgram-vX.Y.Z-portable.zip`, and `SHA256SUMS`. The portable archive
-contains compiled JavaScript (`dist`), production dependencies, and the web UI.
-No pnpm install or TypeScript compilation is needed after extraction.
-
-The ZIP and portable tar archive contain the same files; download just one.
-On a Mac, the ZIP can be extracted in Finder. Node.js is not bundled.
-Use **Node.js 24**, the release validation target and Nuvio's embedded runtime.
-Extract into a dedicated directory and run:
-
-```sh
-node dist/main.js
-```
-
-Open `http://localhost:3000/` to complete setup. The normal configuration,
-private account links, and Docker installation method continue to work.
-The tag assistant includes five-hour HLS instruction screens in all five languages.
-Each screen reuses one short media segment, with timestamps adjusted in memory
-for continuous playback and seeking; no long MP4 files or separate
-tutorials download are needed. FFmpeg is not required at runtime. A player may
-request the same segment repeatedly; the main saving is download and disk space.
-
-Portable releases omit cifrante's optional native crypto addons;
-regular source and Docker installs retain them. Embedded hosts may provide their
-own platform bindings.
-
-Releases are built on Linux, reject symlinks and native runtime binaries, and
-are smoke-tested on Linux (tar) and macOS (ZIP) with Node 24 before publication.
-The same JavaScript package is intended for Nuvio's embedded Node 24 host,
-without symlinks, `.bin`, native addons, or long tutorial videos. An iOS or tvOS
-integration supplies its own runtime and crypto bindings; the archive is not
-an installable Apple app. Device compatibility must be validated by the host
-application, including its no-JIT/no-WebAssembly execution environment.
-
-To update, stop the server, extract the new version into a separate directory,
-copy your private `data/` directory (and `.env`, if used), then start the new
-version. Keep a backup; do not run two copies against the same data directory.
-Publishing a release does not automatically update an installed server.
-
-Maintainers: run `pnpm run package:release` on Linux with GNU tar and `zip` to create
-artifacts locally. Push a version tag matching `package.json` (for example,
-`v0.2.0-beta.1`) to build, validate, and publish it. Prerelease tags produce
-prereleases. Manual workflow runs build and test artifacts without publishing.
-Versioned release assets are not overwritten on reruns. Checksums and
-`streamgram-release.json` identify the package version and source commit.
-
 ## Contributing
 
 Bug reports, fixes, translations, tests, and documentation improvements are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for Node.js/pnpm prerequisites, development setup, code conventions, validation commands, and the pull request process.
