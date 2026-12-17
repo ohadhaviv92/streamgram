@@ -1,6 +1,8 @@
 import { Module } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
 import { StreamController } from "./stream.controller";
+import { TagInstructionsController } from "./tag-instructions.controller";
+import { TagInstructionsService } from "./tag-instructions.service";
 import { StreamHandlerService } from "./stream-handler.service";
 import { TelegramModule } from "../telegram/telegram.module";
 import { TmdbModule } from "../tmdb/tmdb.module";
@@ -16,9 +18,10 @@ import { InstanceProfileGuard } from "../../common/guards/instance-profile.guard
     WikidataModule,
     UserModule,
   ],
-  controllers: [StreamController],
+  controllers: [StreamController, TagInstructionsController],
   providers: [
     StreamHandlerService,
+    TagInstructionsService,
     InstanceProfileGuard,
   ],
   exports: [StreamHandlerService],

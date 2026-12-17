@@ -280,11 +280,14 @@ All values below are optional when using the setup wizard. Saved values in `data
 | `TMDB_BEARER_TOKEN`  | TMDB v4 Read Access Token.                                                                           |
 | `PREFERRED_LANGUAGE` | `en`, `he`, `ru`, `ar`, or `es`; defaults to `en`.                                                         |
 | `DATA_DIR`           | Directory for configuration and Telegram sessions; defaults to `data`. Relative paths resolve from the working directory. |
+| `HOST`               | Listen address; defaults to `0.0.0.0`. Use `127.0.0.1` to restrict access to the local machine. |
 | `PORT`               | HTTP port; defaults to `3000`.                                                                       |
 
 ---
 
-Changing `DATA_DIR` selects a different configuration directory; it does not move existing data. Stop the server and copy the existing `data/` contents to the new directory if migrating. Keep this directory private. Embedded hosts should use an absolute path.
+`DATA_DIR` does not move existing data. To migrate, stop the server and copy `data/` to the new directory. Keep it private; embedded hosts should use an absolute path.
+
+`HOST` controls the network interface, while `PUBLIC_URL` controls generated addon and stream links. Binding to localhost prevents other devices from opening the dashboard directly; retain LAN binding when configuring from a phone or computer.
 
 ## Optional Admin Features
 
@@ -298,6 +301,50 @@ Admin protection, Telegram notifications, password recovery, and backups are **o
 See [authentication and access documentation](docs/AUTHENTICATION.md) for details.
 
 ---
+
+## Release packages
+
+Versioned GitHub Releases can include `streamgram-vX.Y.Z-portable.tar.gz` and
+`streamgram-vX.Y.Z-portable.zip`. The portable archive
+contains compiled JavaScript (`dist`), production dependencies, the web UI, and compact tag instruction media.
+No pnpm install or TypeScript compilation is needed after extraction.
+
+The ZIP and portable tar archive contain the same files; download just one.
+On a Mac, the ZIP can be extracted in Finder. Node.js is not bundled.
+Use **Node.js 24**, the release validation target and Nuvio's embedded runtime.
+Extract into a dedicated directory and run:
+
+```sh
+node dist/main.js
+```
+
+Open `http://localhost:3000/` to complete setup. The normal configuration,
+private account links, and Docker installation method continue to work.
+Tag instruction playlists, reusable video segments, and images are included in
+both portable formats. No separate tutorials download is needed.
+
+Portable releases omit cifrante's optional native crypto addons;
+regular source and Docker installs retain them. Embedded hosts may provide their
+own platform bindings.
+
+Releases are built on Linux, reject symlinks and native runtime binaries, and
+are smoke-tested on Linux (tar) and macOS (ZIP) with Node 24 before publication.
+The same JavaScript package is intended for Nuvio's embedded Node 24 host,
+without symlinks, `.bin`, or native addons. An iOS or tvOS
+integration supplies its own runtime and crypto bindings; the archive is not
+an installable Apple app. Device compatibility must be validated by the host
+application, including its no-JIT/no-WebAssembly execution environment.
+
+To update, stop the server, extract the new version into a separate directory,
+copy your private `data/` directory (and `.env`, if used), then start the new
+version. Keep a backup; do not run two copies against the same data directory.
+Publishing a release does not automatically update an installed server.
+
+Maintainers: run `pnpm run package:release` on Linux with GNU tar and `zip` to create
+artifacts locally. Push a version tag matching `package.json` (for example,
+`v0.2.0-beta.1`) to build, validate, and publish it. Prerelease tags produce
+prereleases. Manual workflow runs build and test artifacts without publishing.
+Versioned release assets are not overwritten on reruns. `streamgram-release.json` identifies the package version and source commit.
 
 ## Contributing
 

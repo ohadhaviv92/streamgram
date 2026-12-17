@@ -2,17 +2,21 @@
 
 Created with the built-in image generation tool. English uses the approved find-file screen with the forwarding note. Hebrew, Russian, Arabic and Spanish use that exact approved English image as the localization reference. The heading explains how to find an existing Telegram file; tags appear only in the procedural instructions. Step 3 includes forwarding to Saved Messages or a private group if replies are unavailable.
 
-Assets: `instructions-{en,he,ru,ar,es}.{png,mp4}` in this directory.
+Assets: `instructions-{en,he,ru,ar,es}.{png,m3u8,ts}` in this directory.
 
 ## Playback
 
-Three-hour static 1920x1080 H.264 (yuv420p) videos at 1 fps with silent stereo AAC and fast-start metadata. Static-file middleware supports byte ranges. No runtime FFmpeg dependency.
+Five-hour HLS VOD instruction screens. Each language has one ten-second 1920x1080 H.264 (yuv420p) segment at 1 fps with silent stereo AAC, reused 1,800 times in a static playlist. The public `assets/tag-assistant/hls/:language/:sequence.ts` endpoint shifts PTS/DTS/PCR timestamps and transport continuity counters in memory for a continuous five-hour timeline. Encoded audio/video bytes are unchanged; no transcoding, subprocess, or per-viewer state is needed. This avoids timestamp resets that can break seeking in players. Only the five source segments are cached in memory; generated segments are never written to disk.
+
+Segment paths are relative to the playlist and contain no account tokens. Playlists and media use HLS/MPEG-TS content types; segment responses support byte ranges. No runtime FFmpeg dependency.
+
+Source PNGs remain available. The playlists and small segments replace the long MP4s in the application's assets. Test actual playback, segment transitions, pause/resume, and seeking in Stremio desktop and Android TV before deploying broadly. Apple device compatibility is validated by the embedding application.
 
 The tag action selects the authenticated account's addon language (en, he, ru, ar, es). Missing or unknown languages fall back to English. Hebrew and Arabic use right-to-left layouts. Recent tags remain deduplicated for five minutes; failed sends return HTTP 503 rather than showing success.
 
 ## Rebuild
 
-Requires local FFmpeg. From the repository root:
+Requires local FFmpeg and Node.js. From the repository root:
 
 ```sh
 scripts/build-tag-instructions.sh          # all languages
@@ -79,4 +83,4 @@ The approved English source is instructions-en.png. Its edit prompt is saved in 
 
 Check playback in target Stremio clients before deploying broadly.
 
-The Spanish localization prompt is in generation-es.md. Spanish accounts use instructions-es.mp4.
+The Spanish localization prompt is in generation-es.md. Spanish accounts use instructions-es.m3u8.

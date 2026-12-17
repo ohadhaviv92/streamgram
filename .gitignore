@@ -121,3 +121,6 @@ telegram_streamer.session
 
 # Local development files
 *.local
+
+# Generated release assets
+release-artifacts/
