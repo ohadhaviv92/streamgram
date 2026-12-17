@@ -6,7 +6,7 @@ export default () => ({
     apiHash: process.env.TELEGRAM_API_HASH || "",
   },
   server: {
-    host: "0.0.0.0",
+    host: process.env.HOST || "0.0.0.0",
     port: parseInt(process.env.PORT || "3000", 10),
     publicUrl: process.env.PUBLIC_URL || "",
     nodeEnv: process.env.NODE_ENV || "production",
