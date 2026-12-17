@@ -98,6 +98,8 @@ pnpm test --runInBand src/modules/tmdb/tmdb.service.spec.ts
 pnpm test --runInBand --coverage
 ```
 
+GitHub Actions runs both complete test suites on every pull request, on pushes to `main`, and for merge queue groups. The `All tests` check must pass before merging into `main`, and the branch must be up to date with `main`. The dashboard suite still runs if Jest fails so both results are available. Keep the `All tests` job name stable because branch protection requires that check.
+
 Add regression tests for bug fixes and meaningful coverage for new behavior. Mock Telegram, TMDB, and notification delivery; use temporary directories for tests that write configuration. Automated tests must not send real messages, authenticate real users, or overwrite a developer's saved accounts.
 
 For relevant integration changes, describe manual checks such as initialization, protected admin access, invitation acceptance, Telegram reconnection, account isolation, saving settings, and playback/seek behavior. Use only content you have permission to access and share. Passing mocked tests does not establish that live Telegram or player integration works.
