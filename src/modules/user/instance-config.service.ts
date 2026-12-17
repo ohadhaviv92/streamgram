@@ -719,5 +719,6 @@ export class InstanceConfigService implements OnModuleInit {
     } catch {
       // Best effort only.
     }
+    this.events.emit("configChanged");
   }
 }
