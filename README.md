@@ -279,9 +279,41 @@ All values below are optional when using the setup wizard. Saved values in `data
 | `TELEGRAM_API_HASH`  | Telegram API hash from [my.telegram.org](https://my.telegram.org).                                   |
 | `TMDB_BEARER_TOKEN`  | TMDB v4 Read Access Token.                                                                           |
 | `PREFERRED_LANGUAGE` | `en`, `he`, `ru`, `ar`, or `es`; defaults to `en`.                                                         |
+| `STREAMGRAM_ADDON_EXPORT_FILE` | Optional private JSON file containing the local integration status and selected manifest URL. Disabled by default. |
+| `STREAMGRAM_ADDON_ACCOUNT_TOKEN` | Optional explicit account token for the export. Required to select an account when several are connected. |
 | `PORT`               | HTTP port; defaults to `3000`.                                                                       |
 
 ---
+
+## Local addon URL export
+
+Embedded hosts can set `STREAMGRAM_ADDON_EXPORT_FILE` to an absolute path in a
+private directory. StreamGram writes a versioned JSON document atomically on
+startup and after configuration changes:
+
+```json
+{"version":1,"status":"ready","manifestUrl":"http://127.0.0.1:8770/ACCOUNT_TOKEN/manifest.json"}
+```
+
+The URL uses the configured `PUBLIC_URL`, including a saved dashboard setting.
+If no public URL is set, it follows the normal addon fallback to
+`http://localhost:PORT`. Set the local public URL explicitly in embedded hosts.
+A single connected account is selected automatically. With several accounts,
+set `STREAMGRAM_ADDON_ACCOUNT_TOKEN` to the desired account's token from its
+private addon link and restart; StreamGram never picks the first account.
+
+Other statuses are `no-account`, `selection-required`, and `account-unavailable`;
+all have `manifestUrl: null`. Explicit selection never falls back to another
+account. Deletion, replacement, restore, and public URL changes refresh the file.
+Hosts should watch the containing directory or reopen the file because updates
+replace it atomically. The file is removed on graceful shutdown; crashes can
+leave it behind, so a host must also verify the server is running.
+
+The URL grants private account access. Keep this file outside public/static
+folders and do not log or sync its contents. Files use mode `0600`; newly
+created parent directories use `0700` where supported. No Telegram session,
+phone number, password, or API credential is exported. Output write failures
+invalidate the old export when possible and log an error without credentials.
 
 ## Optional Admin Features
 
