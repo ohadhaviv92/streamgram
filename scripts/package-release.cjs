@@ -3,7 +3,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
-const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 
 const root = path.resolve(__dirname, '..');
@@ -77,8 +76,6 @@ try {
   // zip updates existing archives, so remove old entries when rebuilding a version.
   fs.rmSync(path.join(destination, names[1]), { force: true });
   run('zip', ['-X', '-q', '-r', path.join(destination, names[1]), '.'], stage);
-  const sums = names.map((name) => `${crypto.createHash('sha256').update(fs.readFileSync(path.join(destination, name))).digest('hex')}  ${name}`);
-  fs.writeFileSync(path.join(destination, 'SHA256SUMS'), sums.join('\n') + '\n');
   console.log(`Packaged ${tag} (${commit.slice(0, 12)}) in ${destination}`);
 } finally {
   fs.rmSync(temporary, { recursive: true, force: true });

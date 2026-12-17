@@ -301,8 +301,8 @@ See [authentication and access documentation](docs/AUTHENTICATION.md) for detail
 
 ## Release packages
 
-Versioned GitHub Releases can include `streamgram-vX.Y.Z-portable.tar.gz`,
-`streamgram-vX.Y.Z-portable.zip`, and `SHA256SUMS`. The portable archive
+Versioned GitHub Releases can include `streamgram-vX.Y.Z-portable.tar.gz` and
+`streamgram-vX.Y.Z-portable.zip`. The portable archive
 contains compiled JavaScript (`dist`), production dependencies, the web UI, and compact tag instruction media.
 No pnpm install or TypeScript compilation is needed after extraction.
 
@@ -341,8 +341,7 @@ Maintainers: run `pnpm run package:release` on Linux with GNU tar and `zip` to c
 artifacts locally. Push a version tag matching `package.json` (for example,
 `v0.2.0-beta.1`) to build, validate, and publish it. Prerelease tags produce
 prereleases. Manual workflow runs build and test artifacts without publishing.
-Versioned release assets are not overwritten on reruns. Checksums and
-`streamgram-release.json` identify the package version and source commit.
+Versioned release assets are not overwritten on reruns. `streamgram-release.json` identifies the package version and source commit.
 
 ## Contributing
 

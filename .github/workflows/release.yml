@@ -97,7 +97,6 @@ jobs:
         shell: bash
         run: |
           cd release-artifacts
-          sha256sum --check SHA256SUMS
           args=(--verify-tag --generate-notes)
           if [[ "$RELEASE_TAG" == *-* ]]; then args+=(--prerelease --latest=false); fi
-          gh release create "$RELEASE_TAG" "streamgram-${RELEASE_TAG}-portable.tar.gz" "streamgram-${RELEASE_TAG}-portable.zip" SHA256SUMS "${args[@]}"
+          gh release create "$RELEASE_TAG" "streamgram-${RELEASE_TAG}-portable.tar.gz" "streamgram-${RELEASE_TAG}-portable.zip" "${args[@]}"
