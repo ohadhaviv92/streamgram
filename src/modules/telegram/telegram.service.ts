@@ -2170,8 +2170,8 @@ export class TelegramNestService {
       for (let attempt = 0; ; attempt++) {
         await this.waitForDownloadCooldown(client, signal);
         try {
-          // iterDownload in teleproto 1.229.1 does not forward its signal to
-          // invoke. Use the managed client directly so RPCs are cancellable.
+          // Keep managed RPCs explicit so cancellation and per-request flood
+          // cooldown remain under this streaming session's control.
           result = await client.invoke(new Api.upload.GetFile({
             location, offset: bigInt(offset + downloaded),
             limit: requestSize, precise: true,
