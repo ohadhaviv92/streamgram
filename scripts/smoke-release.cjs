@@ -31,17 +31,23 @@ const { spawn } = require('node:child_process');
         for (let attempt = 0; attempt < 150; attempt++) {
           if (child.exitCode !== null) throw new Error(output);
           try {
-            if ((await fetch(`${base}/health`)).ok) { ready = true; break; }
+            const health = await fetch(`${base}/health`);
+            await health.arrayBuffer();
+            if (health.ok) { ready = true; break; }
           } catch { /* Wait for startup. */ }
           await new Promise((done) => setTimeout(done, 100));
         }
         assert.ok(ready, output);
         for (const resource of ['/', '/js/app.js', '/styles.css', '/assets/tag-assistant/instructions-en.png', '/setup/status']) {
-          assert.equal((await fetch(`${base}${resource}`)).status, 200, resource);
+          const response = await fetch(`${base}${resource}`);
+          await response.arrayBuffer();
+          assert.equal(response.status, 200, resource);
         }
         const status = await (await fetch(`${base}/setup/status`)).json();
         assert.equal(status.managementInitialized, restarted);
-        assert.notEqual((await fetch(`${base}/missing-account/manifest.json`)).status, 200);
+        const missing = await fetch(`${base}/missing-account/manifest.json`);
+        await missing.arrayBuffer();
+        assert.notEqual(missing.status, 200);
         if (!restarted) {
           const initialized = await fetch(`${base}/setup/initialize`, {
             method: 'POST', headers: { 'Content-Type': 'application/json', Origin: base },
