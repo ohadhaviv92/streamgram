@@ -462,6 +462,263 @@ test('signed-in admins edit the account name in the original preferences form', 
   assert.equal(element('h1').textContent, 'New label');
 });
 
+test('live channel selections are searchable and saved independently from video channels', async () => {
+  const nodes = new Map(), calls = [];
+  const element = selector => {
+    if (!nodes.has(selector)) nodes.set(selector, {
+      innerHTML: '', value: '', children: [],
+      replaceChildren(...children) { this.children = children; },
+      append(...children) { this.children.push(...children); },
+    });
+    return nodes.get(selector);
+  };
+  const context = vm.createContext({
+    URL, location: { origin: 'https://stream.example' },
+    bindSearchLanguageExample() {}, shell() {}, t: text => text, $: element, esc: value => String(value ?? ''),
+    badge: () => '', installCard: () => '', button: () => '', languageOptions: () => '',
+    document: { createElement: () => ({ children: [], append(...children) { this.children.push(...children); } }) },
+    api: async (url, options) => {
+      calls.push({ url, options });
+      if (options.method) return { success: true };
+      const parsed = new URL(url, 'https://stream.example');
+      const pathname = parsed.pathname;
+      const q = parsed.searchParams.get('q') || '';
+      const offset = Number(parsed.searchParams.get('offset') || '0');
+      if (pathname === '/folders') return { folders: [] };
+      if (pathname === '/channels') return { channels: [{ id: '-1001', title: 'Videos', isSelected: true }], hasMore: false, nextOffset: 1, selectedIds: ['-1001'] };
+      if (pathname === '/series-channels') {
+        if (q.includes('פסק')) {
+          return {
+            channels: [{ id: '-1001709192078', title: 'פסק דין 🇹🇷 IL', isSelected: false }],
+            hasMore: false,
+            nextOffset: 1,
+            selectedIds: ['-1005'],
+          };
+        }
+        if (offset >= 2) {
+          return {
+            channels: [{ id: '-1007', title: 'Page Two Drama', isSelected: false }],
+            hasMore: true,
+            nextOffset: 3,
+            selectedIds: ['-1005'],
+          };
+        }
+        return {
+          channels: [
+            { id: '-1005', title: 'Turkish Drama', username: 'drama_il', isSelected: true, scanStatus: 'ready', seasonCount: 2, episodeCount: 161 },
+            { id: '-1006', title: 'New Drama', isSelected: false },
+          ],
+          hasMore: true,
+          nextOffset: 2,
+          selectedIds: ['-1005'],
+        };
+      }
+      if (pathname === '/live-channels') return { channels: [{ id: '-1002', title: 'News Live', username: 'news_live', isSelected: false }, { id: '-1003', title: 'Sports Live', isSelected: true }, { id: '-1004', title: 'News Live', isSelected: false }], hasMore: false, nextOffset: 3, selectedIds: ['-1003'] };
+      return {};
+    },
+    setTimeout: (fn) => { fn(); return 1; },
+    clearTimeout() {},
+    run: async (_, work) => work(), toast() {},
+  });
+  vm.runInContext(source('personal.js'), context);
+  await vm.runInContext('personal("private")', context);
+  await element('#load-sources').onclick();
+  assert.equal(element('#liveChannels-list').children[0].children[1].textContent, 'News Live · @news_live');
+  assert.equal(element('#liveChannels-list').children[2].children[1].textContent, 'News Live · -1004');
+  const checkbox = element('#liveChannels-list').children[0].children[0];
+  checkbox.checked = true;
+  checkbox.onchange();
+  element('#live-channel-search').value = '-1004';
+  element('#live-channel-search').oninput();
+  assert.equal(element('#liveChannels-list').children.length, 1);
+  assert.equal(element('#liveChannels-list').children[0].children[1].textContent, 'News Live · -1004');
+  element('#live-channel-search').value = 'sports';
+  element('#live-channel-search').oninput();
+  assert.equal(element('#liveChannels-list').children.length, 1);
+  await element('#save-sources').onclick();
+  const saved = calls.filter(call => call.options.method === 'POST');
+  assert.deepEqual(Array.from(saved.find(call => call.url === '/live-channels').options.body.channelIds), ['-1003', '-1002']);
+  assert.deepEqual(saved.map(call => call.url), ['/live-channels']);
+  assert.ok(saved.every(call => call.options.token === 'private'));
+  // An unchanged list must not overwrite newer selections saved elsewhere.
+  await element('#save-sources').onclick();
+  assert.equal(calls.filter(call => call.options.method === 'POST').length, 1);
+  // Reloading clean selections uses the server again instead of the old Set.
+  element('#live-channel-search').value = '';
+  await element('#load-sources').onclick();
+  assert.equal(element('#liveChannels-list').children[0].children[0].checked, false);
+  // Saving a different source list cannot put the old live selection back.
+  const channelCheckbox = element('#channels-list').children[0].children[0];
+  channelCheckbox.checked = false;
+  channelCheckbox.onchange();
+  await element('#save-sources').onclick();
+  assert.deepEqual(calls.filter(call => call.options.method === 'POST').map(call => call.url), ['/live-channels', '/channels']);
+  // Series channels show parsed counts and support rescan + custom series + saving.
+  const seriesRow = element('#seriesChannels-list').children[0];
+  assert.equal(seriesRow.children[0].children[1].textContent, 'Turkish Drama · 2 seasons · 161 episodes');
+  const rescanBtn = seriesRow.children[1].children[0];
+  await rescanBtn.onclick();
+  assert.ok(calls.some(call => call.url === '/series-channels/-1005/rescan' && call.options.method === 'POST'));
+  const newSeriesCheckbox = element('#seriesChannels-list').children[1].children[0].children[0];
+  newSeriesCheckbox.checked = true;
+  newSeriesCheckbox.onchange();
+  await element('#save-sources').onclick();
+  const seriesSave = calls.find(call => call.url === '/series-channels' && call.options.method === 'POST');
+  assert.deepEqual(Array.from(seriesSave.options.body.channelIds), ['-1005', '-1006']);
+  // Scrolling near the bottom loads the next page of channels.
+  const seriesList = element('#seriesChannels-list');
+  seriesList.scrollTop = 260;
+  seriesList.clientHeight = 320;
+  seriesList.scrollHeight = 600;
+  seriesList.onscroll();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(calls.some(call => call.url === '/series-channels?limit=50&offset=2'));
+  assert.equal(seriesList.children.length, 3);
+  // Searching queries Telegram on the server and matches across emojis (e.g. פסק דין 🇹🇷 IL).
+  element('#series-channel-search').value = 'פסק דין il';
+  element('#series-channel-search').oninput();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(calls.some(call => call.url.startsWith('/series-channels?limit=50&offset=0&q=')));
+  assert.equal(seriesList.children.length, 1);
+  assert.ok(seriesList.children[0].children[0].children[1].textContent.includes('פסק דין 🇹🇷 IL'));
+});
+
+test('personal dashboard supports custom series preview, create, edit, rescan, and delete', async () => {
+  const elements = new Map();
+  const calls = [];
+  const makeEl = () => ({
+    value: '', checked: false, disabled: false, hidden: false, innerHTML: '', textContent: '',
+    children: [], listeners: [],
+    replaceChildren(...children) { this.children = children; },
+    append(...children) { this.children.push(...children); },
+    addEventListener(name, fn) { this.listeners.push({ name, fn }); },
+    close() { this.closed = true; this.listeners.filter(l => l.name === 'close').forEach(l => l.fn()); },
+  });
+  const element = (selector, root) => {
+    const key = root ? `${root._id}:${selector}` : selector;
+    if (!elements.has(key)) elements.set(key, makeEl());
+    return elements.get(key);
+  };
+  let dialogSeq = 0;
+  let lastDialog = null;
+  const context = vm.createContext({
+    URL, location: { origin: 'https://stream.example', replace() {} }, history: { replaceState() {} },
+    connect() {},
+    confirmAction: async () => true,
+    errorMessage(err) { throw err; },
+    dialog: (title, html) => {
+      const d = makeEl();
+      d._id = `dialog-${++dialogSeq}`;
+      d.title = title;
+      d.html = html;
+      lastDialog = d;
+      return d;
+    },
+    bindSearchLanguageExample() {}, shell() {}, t: text => text, $: element, esc: value => String(value ?? ''),
+    badge: () => '', installCard: () => '', button: () => '', languageOptions: () => '',
+    document: { createElement: () => makeEl() },
+    api: async (url, options) => {
+      calls.push({ url, options });
+      if (url === '/settings') return { manifestUrl: 'https://stream.example/private/manifest.json', telegramConnected: true };
+      if (url.startsWith('/series-channels?')) {
+        return {
+          channels: [{ id: '-100555', title: 'הכבוד של אשרף לצפייה ישירה', isSelected: false }],
+          hasMore: false, nextOffset: 1, selectedIds: [],
+          customSeries: [
+            {
+              id: 'existing1234', channelId: '-100555', channelTitle: 'הכבוד של אשרף לצפייה ישירה',
+              title: 'הכבוד של אשרף', keywords: ['הכבוד של אשרף', 'Eşref'],
+              scanStatus: 'ready', seasonCount: 2, episodeCount: 63,
+            },
+          ],
+        };
+      }
+      if (url === '/series-channels/custom/preview') {
+        return {
+          success: true, channelId: '-100555', channelTitle: 'הכבוד של אשרף לצפייה ישירה',
+          matchedVideos: 20, seasonCount: 5, episodeCount: 20, truncated: false,
+          samples: [{ season: 2, episode: 1, code: 'S02E01', fileName: 'גומורה ע2 פ1.mp4', caption: 'עונה 2 פרק 1', title: 'עונה 2 פרק 1' }],
+        };
+      }
+      if (url === '/series-channels/custom' && options.method === 'POST') {
+        return {
+          success: true,
+          series: {
+            id: 'new567890abc', channelId: options.body.channelId, channelTitle: 'הכבוד של אשרף לצפייה ישירה',
+            title: options.body.title, keywords: options.body.keywords, scanStatus: 'scanning',
+          },
+        };
+      }
+      if (url === '/series-channels/custom/existing1234/rescan') {
+        return { success: true, id: 'existing1234', seasonCount: 2, episodeCount: 64, videoCount: 64, lastScannedAt: 1000, truncated: false };
+      }
+      if (url === '/series-channels/custom/existing1234' && options.method === 'PUT') {
+        return {
+          success: true,
+          series: {
+            id: 'existing1234', channelId: options.body.channelId, channelTitle: 'הכבוד של אשרף לצפייה ישירה',
+            title: options.body.title, keywords: options.body.keywords, scanStatus: 'ready', seasonCount: 2, episodeCount: 64,
+          },
+        };
+      }
+      if (url === '/series-channels/custom/existing1234' && options.method === 'DELETE') {
+        return { success: true, id: 'existing1234' };
+      }
+      return { folders: [], channels: [], hasMore: false, nextOffset: 0, selectedIds: [] };
+    },
+    setTimeout: (fn) => { fn(); return 1; },
+    clearTimeout() {},
+    run: async (_, work) => work(), toast() {},
+  });
+  vm.runInContext(source('personal.js'), context);
+  await vm.runInContext('personal("private")', context);
+  await element('#load-sources').onclick();
+
+  // Existing saved custom series renders with counts and Edit / Rescan / Delete buttons
+  const customList = element('#customSeries-list');
+  assert.equal(customList.children.length, 1);
+  assert.equal(customList.children[0].children[0].children[0].textContent, 'הכבוד של אשרף');
+  assert.match(customList.children[0].children[0].children[1].textContent, /2 seasons · 63 episodes/);
+
+  // Click "+ Custom series" from channel row -> opens Add dialog pre-selected to that channel
+  const channelExtractBtn = element('#seriesChannels-list').children[0].children[1].children[0];
+  channelExtractBtn.onclick();
+  assert.equal(lastDialog.title, 'Add custom series');
+  element('#cs-channel', lastDialog).value = '-100555';
+  element('#cs-title', lastDialog).value = 'גומורה';
+  element('#cs-keywords', lastDialog).value = 'גומורה, Gomorrah';
+
+  // Live Test / Preview renders counts & sample episodes without saving
+  await element('#cs-preview', lastDialog).onclick();
+  const previewCall = calls.find(c => c.url === '/series-channels/custom/preview');
+  assert.deepEqual(Array.from(previewCall.options.body.keywords), ['גומורה', 'Gomorrah']);
+  assert.match(element('#cs-preview-result', lastDialog).innerHTML, /5 seasons · 20 episodes/);
+  assert.match(element('#cs-preview-result', lastDialog).innerHTML, /S02E01/);
+
+  // Save creates the new custom series and adds it to the list
+  await element('#cs-form', lastDialog).onsubmit({ preventDefault() {} });
+  assert.equal(lastDialog.closed, true);
+  assert.equal(customList.children.length, 2);
+
+  // Rescan, Edit, and Delete on existing custom series
+  const [editBtn, rescanBtn, deleteBtn] = customList.children[0].children[1].children;
+  await rescanBtn.onclick();
+  assert.match(customList.children[0].children[0].children[1].textContent, /2 seasons · 64 episodes/);
+
+  editBtn.onclick();
+  assert.equal(lastDialog.title, 'Edit custom series');
+  element('#cs-channel', lastDialog).value = '-100555';
+  element('#cs-title', lastDialog).value = 'הכבוד של אשרף HD';
+  element('#cs-keywords', lastDialog).value = 'הכבוד של אשרף, Eşref';
+  await element('#cs-form', lastDialog).onsubmit({ preventDefault() {} });
+  assert.ok(calls.some(c => c.url === '/series-channels/custom/existing1234' && c.options.method === 'PUT'));
+  assert.equal(customList.children[0].children[0].children[0].textContent, 'הכבוד של אשרף HD');
+
+  await customList.children[0].children[1].children[2].onclick();
+  assert.ok(calls.some(c => c.url === '/series-channels/custom/existing1234' && c.options.method === 'DELETE'));
+  assert.equal(customList.children.length, 1);
+});
+
 function notificationsHarness(respond, connected = true) {
   const nodes = new Map();
   for (const selector of ['form', 'button.primary', '#notifications-enabled', '#notification-bot-token', '#notification-chat-id', '#notification-test', '#notification-delivery', '#recovery-enabled']) {

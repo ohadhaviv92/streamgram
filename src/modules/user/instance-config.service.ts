@@ -15,6 +15,7 @@ import * as path from "path";
 import * as crypto from "crypto";
 import { logger } from "../../logger";
 import {
+  CustomSeriesEntry,
   EffectiveInstanceConfig,
   InstanceProfile,
   PersistedInstanceConfig,
@@ -197,6 +198,7 @@ export class InstanceConfigService implements OnModuleInit {
       if (name !== undefined) existing.name = name;
       this.persisted.users = users;
       this.writePersistedConfig();
+      this.events.emit("accountsChanged");
       logger.info("Updated existing user");
       return existing;
     }
@@ -213,6 +215,7 @@ export class InstanceConfigService implements OnModuleInit {
     users[token] = entry;
     this.persisted.users = users;
     this.writePersistedConfig();
+    this.events.emit("accountsChanged");
     this.publishNotification({ type: "account_joined", name: entry.name, phoneLast4: phone.replace(/\D/g, "").slice(-4) });
     logger.info("Created new user");
     return entry;
@@ -232,6 +235,8 @@ export class InstanceConfigService implements OnModuleInit {
     const users = { ...this.getUsers() };
     delete users[token];
     this.commit({ ...this.persisted, users });
+    this.events.emit("accountDeleted", token);
+    this.events.emit("accountsChanged");
     this.publishNotification({ type: "account_deleted", name: user.name, phoneLast4: user.phone.replace(/\D/g, "").slice(-4) });
   }
 
@@ -421,6 +426,7 @@ export class InstanceConfigService implements OnModuleInit {
           : i,
       ),
     });
+    this.events.emit("accountsChanged");
     if (!existing) this.publishNotification({ type: "account_joined", name: entry.name, phoneLast4: phone.replace(/\D/g, "").slice(-4) });
     return entry;
   }
@@ -533,12 +539,20 @@ export class InstanceConfigService implements OnModuleInit {
     this.events.emit("securityChanged");
     this.notificationsRevision++;
     this.events.emit("notificationsChanged");
+    this.events.emit("accountsReset");
+    this.events.emit("accountsChanged");
     logger.info("Config imported successfully");
   }
 
   async updateUserSelections(
     token: string,
-    selections: { selectedFolders?: number[]; selectedChannels?: string[] },
+    selections: {
+      selectedFolders?: number[];
+      selectedChannels?: string[];
+      selectedLiveChannels?: string[];
+      selectedSeriesChannels?: string[];
+      customSeries?: CustomSeriesEntry[];
+    },
   ): Promise<void> {
     const entry = this.getUserByToken(token);
     if (!entry) throw new NotFoundException("User not found");
@@ -550,10 +564,25 @@ export class InstanceConfigService implements OnModuleInit {
     if (selections.selectedChannels !== undefined) {
       updated.selectedChannels = [...selections.selectedChannels];
     }
+    if (selections.selectedLiveChannels !== undefined) {
+      updated.selectedLiveChannels = [...selections.selectedLiveChannels];
+    }
+    if (selections.selectedSeriesChannels !== undefined) {
+      updated.selectedSeriesChannels = [...selections.selectedSeriesChannels];
+    }
+    if (selections.customSeries !== undefined) {
+      updated.customSeries = selections.customSeries.map((item) => ({
+        id: item.id,
+        channelId: item.channelId,
+        title: item.title,
+        keywords: [...item.keywords],
+      }));
+    }
     this.commit({
       ...this.persisted,
       users: { ...this.getUsers(), [token]: updated },
     });
+    this.events.emit("accountsChanged");
   }
 
   // ---------------------------------------------------------------------------

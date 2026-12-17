@@ -178,6 +178,65 @@ export class TmdbService {
     return [...titles];
   }
 
+  /**
+   * Look up a TV series poster URL on TMDB by display name.
+   * Cached via the TMDB cache (24h TTL) with a 3-second timeout; returns null on no match,
+   * timeout, error, or when TMDB is not configured.
+   */
+  async findSeriesPoster(
+    title: string,
+    userLanguage?: string,
+    userTmdbToken?: string,
+  ): Promise<string | null> {
+    const trimmed = title?.trim();
+    if (!trimmed) return null;
+    const token = userTmdbToken || this.bearerToken;
+    if (!token || !this.baseUrl) return null;
+
+    const cleanedQuery =
+      trimmed
+        .replace(
+          /\s*[-–—|•:]?\s*(?:season|temporada|сезон|עונה|עונות|الموسم)\s*\d+(?:\s*[-+,&]\s*\d+)*\s*$/iu,
+          "",
+        )
+        .trim() || trimmed;
+    const preferredLang = userLanguage || this.preferredLanguage;
+
+    try {
+      type TvSearchHit = {
+        name?: string;
+        original_name?: string;
+        poster_path?: string | null;
+      };
+      const response = await this.get<{ results?: TvSearchHit[] }>(
+        `${this.baseUrl}/search/tv`,
+        { query: cleanedQuery, language: preferredLang },
+        token,
+        3000,
+      );
+      const withPoster = (response.results ?? []).filter(
+        (item): item is TvSearchHit & { poster_path: string } =>
+          typeof item.poster_path === "string" && item.poster_path.startsWith("/"),
+      );
+      if (!withPoster.length) return null;
+
+      const normalize = (val?: string) =>
+        (val || "")
+          .replace(/[\u0591-\u05C7\u064B-\u065F]/g, "")
+          .toLowerCase()
+          .replace(/\s+/g, " ")
+          .trim();
+      const target = normalize(cleanedQuery);
+      const exact = withPoster.find(
+        (item) => normalize(item.name) === target || normalize(item.original_name) === target,
+      );
+      const chosen = exact ?? withPoster[0];
+      return `https://image.tmdb.org/t/p/w500${chosen.poster_path}`;
+    } catch {
+      return null;
+    }
+  }
+
   private extractYear(date?: string): number | null {
     if (!date) return null;
     const year = Number(date.split("-")[0]);
