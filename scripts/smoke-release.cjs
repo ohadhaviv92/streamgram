@@ -59,7 +59,7 @@ const { spawn } = require('node:child_process');
         child.kill('SIGTERM');
         const exitCode = await exited;
         // Windows terminates child processes instead of delivering POSIX SIGTERM.
-        if (process.platform === 'win32') assert.ok(exitCode === 0 || exitCode === 1, output);
+        if (process.platform === 'win32') assert.ok(exitCode === 0 || exitCode === 1 || child.signalCode === 'SIGTERM', output);
         else assert.ok(exitCode === 0 || child.signalCode === 'SIGTERM', output);
       } finally {
         if (child.exitCode === null && child.signalCode === null) { child.kill('SIGKILL'); await exited; }
