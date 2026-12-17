@@ -2,8 +2,47 @@ import express from "express";
 import { AddressInfo } from "net";
 import { get, request, Server } from "http";
 import { StreamController } from "./stream.controller";
+import configuration from "../../config/configuration";
 import { Request, Response } from "express";
 import { ServiceUnavailableException } from "@nestjs/common";
+
+describe("Manifest name", () => {
+  it.each([
+    ["production", false, "StreamGram"],
+    ["development", false, "StreamGram (Dev)"],
+    ["production", true, "StreamGram (Embedded)"],
+    ["development", true, "StreamGram (Dev, Embedded)"],
+  ])("formats manifest name for nodeEnv=%s embedded=%s", async (nodeEnv, embedded, expected) => {
+    const config = {
+      get: (key: string) => {
+        if (key === "server.nodeEnv") return nodeEnv;
+        if (key === "server.embedded") return embedded;
+        return undefined;
+      },
+    };
+    const controller: StreamController = Reflect.construct(StreamController, [
+      {}, {}, config, {}, {},
+      { getConfig: () => ({ publicUrl: "https://test.example.com" }) },
+    ]);
+    const manifest = await controller.getManifest({ user: { token: "account-1" } } as Request);
+    expect(manifest.name).toBe(expected);
+  });
+
+  it("reads STREAMGRAM_EMBEDDED into server.embedded configuration", () => {
+    const previous = process.env.STREAMGRAM_EMBEDDED;
+    try {
+      delete process.env.STREAMGRAM_EMBEDDED;
+      expect(configuration().server.embedded).toBe(false);
+      process.env.STREAMGRAM_EMBEDDED = "0";
+      expect(configuration().server.embedded).toBe(false);
+      process.env.STREAMGRAM_EMBEDDED = "1";
+      expect(configuration().server.embedded).toBe(true);
+    } finally {
+      if (previous === undefined) delete process.env.STREAMGRAM_EMBEDDED;
+      else process.env.STREAMGRAM_EMBEDDED = previous;
+    }
+  });
+});
 
 describe("Tag instruction screen", () => {
   function setup(alreadySent = false) {
