@@ -4,6 +4,8 @@ import {
 } from "@nestjs/common";
 import { createHash } from "crypto";
 import { Api, TelegramClient } from "teleproto";
+import { RPCError, TypeNotFoundError } from "teleproto/errors";
+import { logger } from "../../logger";
 import { CustomFile } from "teleproto/client/methods/uploads";
 import { TelegramClientManager } from "../telegram/telegram-client.manager";
 import { InstanceConfigService } from "../user/instance-config.service";
@@ -13,6 +15,28 @@ import {
   BACKUP_FILENAME, BACKUP_MARKER, MAX_BACKUP_BYTES, RestoreSettingsBackupDto,
   SettingsBackupDto, SettingsBackupResponseDto, validateSettingsBackup,
 } from "./dto/settings-backup.dto";
+
+type BackupStage = "connect" | "identity" | "search" | "download" | "upload" | "message" | "persist" | "invalidate";
+interface BackupOperation {
+  operation: "discover" | "save" | "restore";
+  stage: BackupStage;
+}
+
+/** Only fixed diagnostic labels leave the error boundary; never raw errors or request data. */
+function failureCode(error: unknown): string {
+  if (error instanceof TypeNotFoundError) return "TELEGRAM_SCHEMA_ERROR";
+  if (error instanceof RPCError) {
+    const message = error.errorMessage;
+    if (/^FILE_REFERENCE_(EXPIRED|EMPTY|INVALID)$/.test(message) || message === "FILEREF_UPGRADE_NEEDED") return "FILE_REFERENCE_ERROR";
+    if (/^FLOOD_(PREMIUM_)?WAIT_\d+$/.test(message)) return "TELEGRAM_RATE_LIMIT";
+    if (/^(AUTH_KEY_(UNREGISTERED|INVALID|DUPLICATED)|SESSION_(REVOKED|EXPIRED))$/.test(message)) return "TELEGRAM_SESSION_ERROR";
+    if (message === "PEER_ID_INVALID") return "PEER_ID_INVALID";
+    if (message === "TIMEOUT") return "TELEGRAM_TIMEOUT";
+    return "TELEGRAM_RPC_ERROR";
+  }
+  if (error instanceof TypeError) return "BACKUP_TYPE_ERROR";
+  return "BACKUP_OPERATION_ERROR";
+}
 
 @Injectable()
 export class SettingsBackupService {
@@ -34,15 +58,17 @@ export class SettingsBackupService {
     return account;
   }
 
-  private run<T>(token: string, operation: (client: TelegramClient, account: UserEntry, telegramId: string) => Promise<T>): Promise<T> {
+  private run<T>(token: string, name: BackupOperation["operation"], operation: (client: TelegramClient, account: UserEntry, telegramId: string, context: BackupOperation) => Promise<T>): Promise<T> {
     // Capture identity before queueing, so a queued request cannot switch sessions.
     const expected = this.account(token);
     const result = (this.operations.get(token) ?? Promise.resolve()).catch(() => undefined).then(async () => {
       this.account(token, expected);
       let release: (() => void) | undefined;
+      const context: BackupOperation = { operation: name, stage: "connect" };
       try {
         const client = await this.clients.getOrInitializeClient(token, expected.sessionString);
         release = this.clients.retainClient(client);
+        context.stage = "identity";
         const me = await client.getMe();
         this.account(token, expected);
         if (!(me instanceof Api.User) || !me.phone ||
@@ -50,11 +76,18 @@ export class SettingsBackupService {
               : me.phone.replace(/\D/g, "") !== expected.phone.replace(/\D/g, ""))) {
           throw new UnauthorizedException("Telegram account identity mismatch");
         }
-        return await operation(client, expected, me.id.toString());
+        return await operation(client, expected, me.id.toString(), context);
       } catch (error) {
         if (error instanceof HttpException) throw error;
-        // Telegram errors can contain request details; expose neither those nor the payload.
-        throw new ServiceUnavailableException("Telegram settings backup unavailable. Try again.");
+        const code = failureCode(error);
+        logger.warn({ ...context, code,
+          ...(error instanceof RPCError && Number.isFinite(error.code) ? { rpcCode: error.code } : {}),
+          ...(error instanceof TypeNotFoundError ? { constructorId: error.invalidConstructorId } : {}),
+        }, "Telegram settings backup failed");
+        throw new ServiceUnavailableException({
+          message: "Telegram settings backup unavailable. Try again.",
+          error: "Service Unavailable", statusCode: 503, operation: name, stage: context.stage, code,
+        });
       } finally {
         release?.();
       }
@@ -76,9 +109,10 @@ export class SettingsBackupService {
         attribute instanceof Api.DocumentAttributeFilename && attribute.fileName === BACKUP_FILENAME);
   }
 
-  private async latest(client: TelegramClient, token: string, account: UserEntry, telegramId: string): Promise<Api.Message | undefined> {
+  private async latest(client: TelegramClient, token: string, account: UserEntry, telegramId: string, context: BackupOperation): Promise<Api.Message | undefined> {
     let offsetId = 0;
     for (;;) {
+      context.stage = "search";
       const messages = await client.getMessages(this.self, { search: BACKUP_MARKER, limit: 100, offsetId });
       this.account(token, account);
       const match = messages.filter((message) => this.matches(message, telegramId)).sort((a, b) => b.id - a.id)[0];
@@ -90,7 +124,7 @@ export class SettingsBackupService {
     }
   }
 
-  private async read(client: TelegramClient, token: string, account: UserEntry, telegramId: string, message?: Api.Message): Promise<{
+  private async read(client: TelegramClient, token: string, account: UserEntry, telegramId: string, context: BackupOperation, message?: Api.Message): Promise<{
     preview: SettingsBackupResponseDto; payload?: SettingsBackupDto;
   }> {
     const status = (value: SettingsBackupResponseDto["status"]) => ({ preview: {
@@ -99,6 +133,7 @@ export class SettingsBackupService {
     if (!message) return status("missing");
     if (!(message.media instanceof Api.MessageMediaDocument) || !(message.media.document instanceof Api.Document)) return status("invalid");
     if (BigInt(message.media.document.size.toString()) > BigInt(MAX_BACKUP_BYTES)) return status("oversized");
+    context.stage = "download";
     const chunks: Buffer[] = [];
     let length = 0;
     for await (const chunk of client.iterDownload(message, { limit: MAX_BACKUP_BYTES + 1, requestSize: 64 * 1024 })) {
@@ -133,12 +168,12 @@ export class SettingsBackupService {
   }
 
   discover(token: string): Promise<SettingsBackupResponseDto> {
-    return this.run(token, async (client, account, telegramId) =>
-      (await this.read(client, token, account, telegramId, await this.latest(client, token, account, telegramId))).preview);
+    return this.run(token, "discover", async (client, account, telegramId, context) =>
+      (await this.read(client, token, account, telegramId, context, await this.latest(client, token, account, telegramId, context))).preview);
   }
 
   save(token: string): Promise<SettingsBackupResponseDto> {
-    return this.run(token, async (client, account, telegramId) => {
+    return this.run(token, "save", async (client, account, telegramId, context) => {
       const current = this.account(token, account);
       // Explicit allowlist: adding a UserEntry field must never add it to this file.
       const payload = validateSettingsBackup({ version: 1, createdAt: new Date().toISOString(), telegramId, settings: {
@@ -151,10 +186,11 @@ export class SettingsBackupService {
       } });
       const bytes = Buffer.from(JSON.stringify(payload, null, 2));
       if (bytes.length > MAX_BACKUP_BYTES) throw new BadRequestException("Settings backup exceeds 1 MiB");
-      const existing = await this.latest(client, token, account, telegramId);
+      const existing = await this.latest(client, token, account, telegramId, context);
       const file = new CustomFile(BACKUP_FILENAME, bytes.length, "", bytes);
       const caption = `${BACKUP_MARKER}\nStreamGram settings · ${payload.createdAt}`;
       let saved: Api.Message;
+      context.stage = "upload";
       if (existing) {
         try {
           saved = await client.editMessage(this.self, { message: existing.id, text: caption, file, forceDocument: true, parseMode: false });
@@ -172,17 +208,20 @@ export class SettingsBackupService {
   }
 
   restore(token: string, expected: RestoreSettingsBackupDto): Promise<{ success: true }> {
-    return this.run(token, async (client, account, telegramId) => {
+    return this.run(token, "restore", async (client, account, telegramId, context) => {
+      context.stage = "message";
       const messages = await client.getMessages(this.self, { ids: expected.messageId });
       this.account(token, account);
       const message = messages.find((item) => this.matches(item, telegramId) && item.id === expected.messageId);
       if (!message) throw new ConflictException("Settings backup changed. Check the backup again.");
-      const { preview, payload } = await this.read(client, token, account, telegramId, message);
+      const { preview, payload } = await this.read(client, token, account, telegramId, context, message);
       if (!payload || preview.contentHash !== expected.contentHash) {
         throw new ConflictException("Settings backup changed or is invalid. Check the backup again.");
       }
       this.account(token, account);
+      context.stage = "persist";
       this.config.restorePersonalSettings(token, payload.settings);
+      context.stage = "invalidate";
       await this.cache.invalidateUserSettings(token);
       return { success: true };
     });

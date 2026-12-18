@@ -3,6 +3,8 @@ import { mkdtempSync, readFileSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { Api } from "teleproto";
+import { RPCError } from "teleproto/errors";
+import { logger } from "../../logger";
 import bigInt from "big-integer";
 import { CustomFile } from "teleproto/client/methods/uploads";
 import { CacheService } from "../cache/cache.service";
@@ -49,6 +51,7 @@ describe("Telegram settings backups", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    jest.spyOn(logger, "warn").mockImplementation(() => undefined);
     directory = mkdtempSync(join(tmpdir(), "streamgram-settings-backup-"));
     config = new InstanceConfigService({ get: (key: string, fallback: unknown) => key === "storage.dataDir" ? directory : fallback } as ConfigService);
     token = config.completeAuthentication({ kind: "admin", id: "admin" }, "+11111", "1", "private-session", "Admin name").token;
@@ -214,6 +217,34 @@ describe("Telegram settings backups", () => {
     await expect(service.discover(token)).rejects.toThrow("Telegram settings backup unavailable");
     expect(release).not.toHaveBeenCalled();
     expect(await service.discover(token)).toMatchObject({ status: "missing" });
+  });
+
+  it.each(["connect", "identity", "search", "download"] as const)("identifies the %s failure without disclosing tokens or error details", async (stage) => {
+    add(1);
+    const error = new Error(`private-session ${token} raw Telegram payload`);
+    if (stage === "connect") clients.getOrInitializeClient.mockRejectedValueOnce(error);
+    if (stage === "identity") client.getMe.mockRejectedValueOnce(error);
+    if (stage === "search") client.getMessages.mockRejectedValueOnce(error);
+    if (stage === "download") client.iterDownload.mockImplementationOnce(() => { throw error; });
+    await expect(service.discover(token)).rejects.toMatchObject({ response: {
+      statusCode: 503, operation: "discover", stage, code: "BACKUP_OPERATION_ERROR",
+    } });
+    expect(logger.warn).toHaveBeenCalledWith({ operation: "discover", stage, code: "BACKUP_OPERATION_ERROR" }, "Telegram settings backup failed");
+    const diagnostic = JSON.stringify((logger.warn as jest.Mock).mock.calls);
+    expect(diagnostic).not.toContain("private-session");
+    expect(diagnostic).not.toContain(token);
+    expect(diagnostic).not.toContain("payload");
+  });
+
+  it("classifies Telegram file-reference errors without logging the underlying request", async () => {
+    add(1);
+    client.iterDownload.mockImplementationOnce(() => {
+      throw new RPCError("FILE_REFERENCE_EXPIRED", new Api.messages.GetMessages({ id: [] }), 400);
+    });
+    await expect(service.discover(token)).rejects.toMatchObject({ response: {
+      stage: "download", code: "FILE_REFERENCE_ERROR",
+    } });
+    expect(logger.warn).toHaveBeenCalledWith({ operation: "discover", stage: "download", code: "FILE_REFERENCE_ERROR", rpcCode: 400 }, "Telegram settings backup failed");
   });
 
   it("requires the Telegram session identity to match the local account", async () => {

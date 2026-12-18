@@ -100,7 +100,10 @@ An admin browser cookie alone does not select an account.
 Discovery status is one of `available`, `missing`, `invalid`, `unsupported`,
 `oversized`, or `identity-mismatch`. Corrupt or unsupported latest backups do not
 silently fall back to older copies. Telegram failures return HTTP 503 without
-request or payload details. An account deleted or reconnected during Telegram
+request or payload details. The response includes fixed `operation`, `stage`, and
+`code` diagnostic labels, also logged server-side, to identify failures without
+logging session strings, account tokens, raw errors, or Telegram request data.
+An account deleted or reconnected during Telegram
 I/O cannot finish an operation with the old session.
 
 Documents use the filename `streamgram-settings.json` and first caption line
