@@ -1,3 +1,4 @@
+import { SettingsBackupService } from "../settings-backup/settings-backup.service";
 import { Api } from "teleproto";
 import bigInt from "big-integer";
 import { securityHeaders } from "../../common/middleware/security-headers";
@@ -557,6 +558,33 @@ describe("HTTP management and personal access", () => {
   afterEach(async () => {
     jest.restoreAllMocks();
     await app.close();
+  });
+  it("requires an explicit private account token and same-origin mutations for settings backups", async () => {
+    const a = config.completeAuthentication({ kind: "admin", id: "admin" }, "+11111", "1", "session-a");
+    const backups = app.get(SettingsBackupService);
+    const discover = jest.spyOn(backups, "discover").mockResolvedValue({ success: true, available: false, status: "missing" });
+    const save = jest.spyOn(backups, "save").mockResolvedValue({ success: true, available: false, status: "missing" });
+    const restore = jest.spyOn(backups, "restore").mockResolvedValue({ success: true });
+    for (const [path, method] of [["/settings/backup", "GET"], ["/settings/backup", "POST"], ["/settings/backup/restore", "POST"]]) {
+      expect((await request(path, method)).status).toBe(401);
+      expect((await request(path, method, undefined, { cookie })).status).toBe(401);
+      expect((await request(path, method, undefined, { authorization: "Bearer invalid-token" })).status).toBe(401);
+    }
+    const headers = { authorization: `Bearer ${a.token}` };
+    expect((await request("/settings/backup", "GET", undefined, headers)).status).toBe(200);
+    expect(discover).toHaveBeenCalledWith(a.token);
+    expect((await request("/settings/backup", "POST", undefined, { ...headers, origin: "https://other.example" })).status).toBe(403);
+    expect(save).not.toHaveBeenCalled();
+    expect((await request("/settings/backup", "POST", undefined, headers)).status).toBe(200);
+    expect(save).toHaveBeenCalledWith(a.token);
+    for (const body of [{}, { messageId: -1, contentHash: "a".repeat(64) }, { messageId: 1, contentHash: "bad" }, { messageId: 1, contentHash: "a".repeat(64), sessionString: "injected" }]) {
+      expect((await request("/settings/backup/restore", "POST", body, headers)).status).toBe(400);
+    }
+    expect(restore).not.toHaveBeenCalled();
+    const body = { messageId: 1, contentHash: "a".repeat(64) };
+    expect((await request("/settings/backup/restore", "POST", body, { ...headers, origin: "https://other.example" })).status).toBe(403);
+    expect((await request("/settings/backup/restore", "POST", body, headers)).status).toBe(200);
+    expect(restore).toHaveBeenCalledWith(a.token, body);
   });
   it("uses persisted account settings for Telegram search queries", async () => {
     const account = config.completeAuthentication({ kind: "admin", id: "admin" }, "+11111", "1", "session-a");

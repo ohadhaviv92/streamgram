@@ -20,6 +20,7 @@ export class CacheService {
   private readonly entryKeys = new Map<string, number>();
   private readonly inFlight = new Map<string, Promise<unknown>>();
   private clearGeneration = 0;
+  private readonly userRevisions = new Map<string, number>();
   private readonly folderTtl: number;
   private readonly channelVideosTtl: number;
   // Bound result entries without retaining a separate copy of their payload.
@@ -116,6 +117,20 @@ export class CacheService {
     });
   }
 
+  /** Remove this account's derived data and prevent pending metadata reads from repopulating it. */
+  async invalidateUserSettings(token: string): Promise<void> {
+    const prefix = `u:${token}:`;
+    await this.writeResults(async () => {
+      this.userRevisions.set(token, (this.userRevisions.get(token) ?? 0) + 1);
+      for (const key of this.inFlight.keys()) {
+        if (key.startsWith(prefix)) this.inFlight.delete(key);
+      }
+      for (const key of this.entryKeys.keys()) {
+        if (key.startsWith(prefix)) await this.deleteEntry(key);
+      }
+    });
+  }
+
   async flushAll(): Promise<void> {
     await this.clearAll();
   }
@@ -159,6 +174,8 @@ export class CacheService {
   /** Coalesce metadata reads; cache successful values and give callers independent copies. */
   async remember<T>(key: string, ttl: number | ((value: T) => number), load: () => Promise<T>): Promise<T> {
     const generation = this.clearGeneration;
+    const userToken = key.startsWith("u:") ? key.split(":")[1] : undefined;
+    const userRevision = userToken ? this.userRevisions.get(userToken) : undefined;
     const cached = await this.get<T>(key);
     if (cached !== undefined) return structuredClone(cached);
     let pending = this.inFlight.get(key) as Promise<T> | undefined;
@@ -167,7 +184,7 @@ export class CacheService {
         const value = await load();
         if (value !== null && value !== undefined) {
           await this.writeResults(async () => {
-            if (generation === this.clearGeneration) {
+            if (generation === this.clearGeneration && (!userToken || userRevision === this.userRevisions.get(userToken))) {
               await this.setEntry(key, structuredClone(value), (typeof ttl === "function" ? ttl(value) : ttl) * 1000);
             }
           });

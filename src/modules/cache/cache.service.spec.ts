@@ -97,3 +97,29 @@ describe("Cached source results", () => {
     expect(await cache.getSearchResults("a", "title")).toEqual(results);
   });
 });
+
+it("invalidates only the restored account and prevents its pending metadata read from repopulating the cache", async () => {
+  const store = new Map<string, unknown>();
+  const service = new CacheService({
+    get: async (key: string) => store.get(key),
+    set: async (key: string, value: unknown) => { store.set(key, value); },
+    del: async (key: string) => { store.delete(key); },
+  } as never, new ConfigService());
+  await service.setSearchResults("a", "query", ["old"]);
+  await service.setUserFolders("a", [1]);
+  await service.setSearchResults("b", "query", ["other"]);
+  let resolveA: (value: string) => void = () => undefined;
+  let resolveB: (value: string) => void = () => undefined;
+  const a = service.remember("u:a:library:pending", 60, () => new Promise<string>((resolve) => { resolveA = resolve; }));
+  const b = service.remember("u:b:library:pending", 60, () => new Promise<string>((resolve) => { resolveB = resolve; }));
+  await Promise.resolve();
+  await service.invalidateUserSettings("a");
+  resolveA("stale"); resolveB("unrelated");
+  await Promise.all([a, b]);
+  expect(await service.getSearchResults("a", "query")).toBeNull();
+  expect(await service.getUserFolders("a")).toBeNull();
+  expect(await service.get("u:a:library:pending")).toBeUndefined();
+  expect(await service.getSearchResults("b", "query")).toEqual(["other"]);
+  expect(await service.get("u:b:library:pending")).toBe("unrelated");
+  expect(await service.remember("u:a:library:pending", 60, async () => "fresh")).toBe("fresh");
+});
