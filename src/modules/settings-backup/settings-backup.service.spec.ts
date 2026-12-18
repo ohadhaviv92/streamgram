@@ -2,7 +2,9 @@ import { ConfigService } from "@nestjs/config";
 import { mkdtempSync, readFileSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { Api } from "teleproto";
+import { Api, TelegramClient } from "teleproto";
+import { StringSession } from "teleproto/sessions";
+import { Logger, LogLevel } from "teleproto/extensions/Logger";
 import { RPCError } from "teleproto/errors";
 import { logger } from "../../logger";
 import bigInt from "big-integer";
@@ -37,7 +39,7 @@ describe("Telegram settings backups", () => {
   const cache = { invalidateUserSettings: jest.fn(async (_token: string) => undefined) };
   const client = {
     getMe: jest.fn(), getMessages: jest.fn(), sendFile: jest.fn(), editMessage: jest.fn(),
-    iterDownload: jest.fn(),
+    downloadMedia: jest.fn(), iterDownload: jest.fn(),
   };
   const clients = { getOrInitializeClient: jest.fn(), retainClient: jest.fn(() => release) };
 
@@ -63,9 +65,8 @@ describe("Telegram settings backups", () => {
       if (options.ids) return messages.filter((item) => item.id === options.ids);
       return messages.filter((item) => !options.offsetId || item.id < options.offsetId).sort((a, b) => b.id - a.id).slice(0, options.limit);
     });
-    client.iterDownload.mockReset().mockImplementation(async function* (entry: Api.Message) {
-      yield bytes.get(entry.id) ?? Buffer.alloc(0);
-    });
+    client.downloadMedia.mockReset().mockImplementation(async (entry: Api.Message) => bytes.get(entry.id) ?? Buffer.alloc(0));
+    client.iterDownload.mockReset();
     client.sendFile.mockReset().mockImplementation(async (peer: unknown, options: { file: CustomFile; caption: string }) => {
       expect(peer).toBeInstanceOf(Api.InputPeerSelf);
       const id = Math.max(0, ...messages.map((item) => item.id)) + 1;
@@ -130,9 +131,44 @@ describe("Telegram settings backups", () => {
   it("rejects oversized metadata before downloading and bounds actual downloaded bytes", async () => {
     messages.push(message(1, MAX_BACKUP_BYTES + 1));
     expect(await service.discover(token)).toMatchObject({ status: "oversized" });
-    expect(client.iterDownload).not.toHaveBeenCalled();
+    expect(client.downloadMedia).not.toHaveBeenCalled();
     messages = [message(2, 1)]; bytes.set(2, Buffer.alloc(MAX_BACKUP_BYTES + 1));
     expect(await service.discover(token)).toMatchObject({ status: "oversized" });
+  });
+
+  it.each([0, -1])("rejects invalid %i-byte metadata without starting an unbounded download", async (size) => {
+    messages.push(message(1, size));
+    expect(await service.discover(token)).toMatchObject({ status: "invalid" });
+    expect(client.downloadMedia).not.toHaveBeenCalled();
+  });
+
+  it.each([512, 128 * 1024, MAX_BACKUP_BYTES])("downloads a %i-byte backup using the real SDK without requesting past EOF", async (size) => {
+    const json = Buffer.from(JSON.stringify(payload()));
+    add(1, Buffer.concat([json, Buffer.alloc(size - json.length, 0x20)]).toString());
+    const sdk = new TelegramClient(new StringSession(""), 1, "test", { autoReconnect: false, baseLogger: new Logger(LogLevel.NONE) });
+    const offsets: number[] = [];
+    // Keep the real transfer scheduler and downloader; replace only transport I/O.
+    jest.spyOn(sdk._files, "acquireDownload").mockResolvedValue(() => undefined);
+    jest.spyOn(sdk._files, "run").mockImplementation(async (_kind, _dcId, build) => {
+      const request = build();
+      if (!(request instanceof Api.upload.GetFile)) throw new Error("Unexpected RPC");
+      const offset = request.offset.toJSNumber();
+      offsets.push(offset);
+      if (offset >= size) throw new Error("Requested a part beyond the end of the document");
+      return new Api.upload.File({ type: new Api.storage.FileUnknown(), mtime: 0,
+        bytes: bytes.get(1)?.subarray(offset, offset + request.limit) ?? Buffer.alloc(0),
+      }) as never;
+    });
+    client.downloadMedia.mockImplementation((entry, options) => sdk.downloadMedia(entry, options));
+    client.iterDownload.mockImplementation((entry, options) => sdk.iterDownload(entry, options));
+    try {
+      expect(await service.discover(token)).toMatchObject({ available: true, messageId: 1 });
+      expect(offsets.length).toBeGreaterThan(0);
+      expect(offsets.every((offset) => offset < size)).toBe(true);
+      expect(client.downloadMedia).toHaveBeenCalledWith(expect.any(Api.Message), { requestTimeout: 15_000 });
+    } finally {
+      await sdk.destroy();
+    }
   });
 
   it("reports missing and recreates a deleted backup, including deletion during edit", async () => {
@@ -194,7 +230,7 @@ describe("Telegram settings backups", () => {
       return messages;
     });
     await expect(service.discover(token)).rejects.toThrow("changed");
-    expect(client.iterDownload).not.toHaveBeenCalled();
+    expect(client.downloadMedia).not.toHaveBeenCalled();
     expect(release).toHaveBeenCalled();
   });
 
@@ -225,7 +261,7 @@ describe("Telegram settings backups", () => {
     if (stage === "connect") clients.getOrInitializeClient.mockRejectedValueOnce(error);
     if (stage === "identity") client.getMe.mockRejectedValueOnce(error);
     if (stage === "search") client.getMessages.mockRejectedValueOnce(error);
-    if (stage === "download") client.iterDownload.mockImplementationOnce(() => { throw error; });
+    if (stage === "download") client.downloadMedia.mockImplementationOnce(() => { throw error; });
     await expect(service.discover(token)).rejects.toMatchObject({ response: {
       statusCode: 503, operation: "discover", stage, code: "BACKUP_OPERATION_ERROR",
     } });
@@ -238,7 +274,7 @@ describe("Telegram settings backups", () => {
 
   it("classifies Telegram file-reference errors without logging the underlying request", async () => {
     add(1);
-    client.iterDownload.mockImplementationOnce(() => {
+    client.downloadMedia.mockImplementationOnce(() => {
       throw new RPCError("FILE_REFERENCE_EXPIRED", new Api.messages.GetMessages({ id: [] }), 400);
     });
     await expect(service.discover(token)).rejects.toMatchObject({ response: {
@@ -258,7 +294,7 @@ describe("Telegram settings backups", () => {
     entry.peerId = new Api.PeerUser({ userId: bigInt(2) });
     expect(await service.discover(token)).toMatchObject({ status: "missing" });
     await expect(service.restore(token, { messageId: 1, contentHash: "a".repeat(64) })).rejects.toThrow("changed");
-    expect(client.iterDownload).not.toHaveBeenCalled();
+    expect(client.downloadMedia).not.toHaveBeenCalled();
   });
 
   it("handles the SDK's missing-message placeholder as a restore conflict", async () => {
@@ -269,9 +305,9 @@ describe("Telegram settings backups", () => {
   it("rechecks the session after downloading before applying a restore", async () => {
     add(1);
     const preview = await service.discover(token);
-    client.iterDownload.mockImplementationOnce(async function* () {
+    client.downloadMedia.mockImplementationOnce(async () => {
       config.completeAuthentication({ kind: "user", id: token }, "+11111", "1", "replaced-session");
-      yield bytes.get(1);
+      return bytes.get(1);
     });
     await expect(service.restore(token, { messageId: 1, contentHash: preview.contentHash as string })).rejects.toThrow("changed");
     expect(config.getUserByToken(token)?.language).toBeUndefined();

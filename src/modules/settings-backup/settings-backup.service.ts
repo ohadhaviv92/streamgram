@@ -132,18 +132,17 @@ export class SettingsBackupService {
     } });
     if (!message) return status("missing");
     if (!(message.media instanceof Api.MessageMediaDocument) || !(message.media.document instanceof Api.Document)) return status("invalid");
-    if (BigInt(message.media.document.size.toString()) > BigInt(MAX_BACKUP_BYTES)) return status("oversized");
+    const declaredSize = BigInt(message.media.document.size.toString());
+    if (declaredSize <= BigInt(0)) return status("invalid");
+    if (declaredSize > BigInt(MAX_BACKUP_BYTES)) return status("oversized");
     context.stage = "download";
-    const chunks: Buffer[] = [];
-    let length = 0;
-    for await (const chunk of client.iterDownload(message, { limit: MAX_BACKUP_BYTES + 1, requestSize: 64 * 1024 })) {
-      this.account(token, account);
-      length += chunk.length;
-      if (length > MAX_BACKUP_BYTES) return status("oversized");
-      chunks.push(chunk);
-    }
+    // Document metadata bounds the transfer before allocating a buffer. Unlike
+    // iterDownload with a generic cap, downloadMedia supplies the actual size to
+    // the transfer scheduler and refreshes expired message file references.
+    const bytes = await client.downloadMedia(message, { requestTimeout: 15_000 });
     this.account(token, account);
-    const bytes = Buffer.concat(chunks);
+    if (!Buffer.isBuffer(bytes)) return status("invalid");
+    if (bytes.length > MAX_BACKUP_BYTES) return status("oversized");
     let incoming: unknown;
     try { incoming = JSON.parse(bytes.toString("utf8")); } catch { return status("invalid"); }
     if (!incoming || typeof incoming !== "object" || Array.isArray(incoming)) return status("invalid");
