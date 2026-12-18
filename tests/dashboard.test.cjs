@@ -1206,3 +1206,157 @@ test('personal backup controls discover on load, save only on click, and report 
   assert.match(element('#backup-status').textContent, /Unable to back up/);
   assert.equal(toasts.length, 1);
 });
+
+test('embedded credential forms omit env fields and help, and hidden values are absent from saves', () => {
+  const elements = new Map([
+    ['#public-url', { value: '' }], ['#default-language', { value: 'he' }],
+  ]);
+  const context = vm.createContext({
+    t: text => text, esc: value => String(value ?? ''), location: { origin: 'http://localhost:3000' },
+    $: selector => elements.get(selector), languageOptions: () => '',
+    TELEGRAM_API_TUTORIAL_ID: 'telegram', TMDB_ACCESS_TOKEN_TUTORIAL_ID: 'tmdb',
+  });
+  vm.runInContext(source('settings.js'), context);
+  context.config = { apiIdConfigured: true, apiHashConfigured: true, tmdbConfigured: true,
+    credentialVisibility: { apiId: false, apiHash: false, tmdbBearerToken: false },
+    apiIdPreview: '**345', apiHashPreview: '***hash', tmdbTokenPreview: '***tmdb',
+  };
+  const html = vm.runInContext('credentialFields(config, { embedded: true })', context);
+  assert.doesNotMatch(html, /api-id|api-hash|tmdb-token|telegram-secret-help|tmdb-secret-help|\*\*345/);
+  assert.match(html, /public-url/);
+  assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(credentialValues())', context)), { publicUrl: '', preferredLanguage: 'he' });
+  context.config.credentialVisibility = { apiId: false, apiHash: true, tmdbBearerToken: true };
+  const mixed = vm.runInContext('credentialFields(config, { embedded: true })', context);
+  assert.doesNotMatch(mixed, /id="api-id"/);
+  assert.match(mixed, /id="api-hash"/);
+  assert.match(mixed, /id="tmdb-token"/);
+});
+
+function embeddedHarness({ initialized = true, authenticated = true, config = {}, addon = { status: 'no-account', manifestUrl: null }, connected = true } = {}) {
+  const nodes = new Map();
+  const calls = [];
+  let connectContext, connectedCallback;
+  const element = selector => {
+    if (!nodes.has(selector)) nodes.set(selector, { value: '', checked: false, innerHTML: '', insertAdjacentHTML(_position, html) { this.innerHTML += html; } });
+    return nodes.get(selector);
+  };
+  const context = vm.createContext({
+    URL, t: text => text, $: element, shell() {}, button: text => text,
+    credentialFields: (data) => { calls.push(['fields', data]); return '<div>credentials</div>'; },
+    credentialValues: () => ({ tmdbBearerToken: 'entered-token' }), protectionFields: () => '', bindProtection() {}, bindSearchLanguageExample() {},
+    run: async (_button, work) => work(),
+    connect: (scope, callback) => { connectContext = scope; connectedCallback = callback; },
+    personal: async (token, options) => calls.push(['personal', token, options]),
+    api: async (url, options = {}) => {
+      calls.push([url, options]);
+      if (url === '/setup/status') return { managementInitialized: initialized };
+      if (url === '/admin/session') return { authenticated };
+      if (url === '/setup/admin-status') return { apiIdConfigured: true, apiHashConfigured: true, tmdbConfigured: true, ...config };
+      if (url === '/embedded/addon') return addon;
+      if (url === '/telegram-status') return { isConnected: connected };
+      return {};
+    },
+  });
+  vm.runInContext(source('embedded.js'), context);
+  return { context, calls, nodes, element, connectContext: () => connectContext, connectedCallback: () => connectedCallback, start: () => vm.runInContext('embedded()', context) };
+}
+
+test('fresh embedded setup initializes without a password and skips already supplied credentials', async () => {
+  const h = embeddedHarness({ initialized: false });
+  await h.start();
+  const init = h.calls.find(([url]) => url === '/setup/initialize');
+  assert.deepEqual(JSON.parse(JSON.stringify(init[1].body)), { adminProtection: false });
+  assert.match(h.element('#main').innerHTML, /Connect Telegram/);
+  assert.doesNotMatch(h.element('#main').innerHTML, /Install|Invitations/);
+  h.element('#embedded-connect').onclick();
+  assert.deepEqual(JSON.parse(JSON.stringify(h.connectContext())), {});
+  assert.equal(typeof h.connectedCallback(), 'function');
+});
+
+test('embedded setup shows only missing credential inputs and saves before continuing', async () => {
+  const h = embeddedHarness({ config: { tmdbConfigured: false } });
+  await h.start();
+  const fields = h.calls.find(([kind]) => kind === 'fields')[1];
+  assert.deepEqual(JSON.parse(JSON.stringify(fields.credentialVisibility)), { apiId: false, apiHash: false, tmdbBearerToken: true });
+  assert.equal(h.calls.some(([url]) => url === '/embedded/addon'), false);
+  await h.element('#embedded-credentials').onsubmit({ preventDefault() {} });
+  assert.ok(h.calls.some(([url]) => url === '/setup/config'));
+});
+
+test('embedded protected instances show login without requesting account or credential data', async () => {
+  const h = embeddedHarness({ authenticated: false });
+  await h.start();
+  assert.match(h.element('#main').innerHTML, /embedded-login/);
+  assert.equal(h.calls.some(([url]) => url === '/setup/admin-status' || url === '/embedded/addon'), false);
+});
+
+test('returning embedded users open account controls with manifest-only presentation; expired sessions reconnect the same account', async () => {
+  const addon = { status: 'ready', manifestUrl: 'http://localhost:3000/prefix/private-account/manifest.json' };
+  const h = embeddedHarness({ addon });
+  await h.start();
+  const personal = h.calls.find(([kind]) => kind === 'personal');
+  assert.equal(personal[1], 'private-account');
+  assert.equal(personal[2].embedded, true);
+  assert.equal(personal[2].manifestUrl, addon.manifestUrl);
+  assert.equal(typeof personal[2].onDeleted, 'function');
+  const expired = embeddedHarness({ addon, connected: false });
+  await expired.start();
+  expired.element('#embedded-connect').onclick();
+  assert.equal(expired.connectContext().token, 'private-account');
+  assert.equal(expired.calls.some(([kind]) => kind === 'personal'), false);
+});
+
+test('embedded selection errors never open an arbitrary account or offer creating another', async () => {
+  for (const status of ['selection-required', 'account-unavailable']) {
+    const h = embeddedHarness({ addon: { status, manifestUrl: null } });
+    await h.start();
+    assert.match(h.element('#main').innerHTML, /STREAMGRAM_ADDON_ACCOUNT_TOKEN/);
+    assert.equal(h.calls.some(([kind]) => kind === 'personal'), false);
+    assert.equal(h.nodes.has('#embedded-connect'), false);
+  }
+});
+
+test('embedded app routing opens the selected account flow instead of invitation or personal admin UI', async () => {
+  for (const search of ['?invite=invitation', '?token=private&action=settings', '']) {
+    const calls = [];
+    const context = vm.createContext({
+      URLSearchParams, location: { hash: '', search }, applyLanguage() {},
+      api: async url => { calls.push(url); return { embedded: true }; },
+      embedded: async () => calls.push('embedded'),
+      personal() { throw new Error('Unexpected personal routing'); },
+      invitation() { throw new Error('Unexpected invitation routing'); },
+    });
+    vm.runInContext(source('app.js'), context);
+    for (let i = 0; i < 4; i++) await Promise.resolve();
+    assert.deepEqual(calls, ['/setup/status', 'embedded']);
+  }
+});
+
+test('embedded personal settings render only a manifest link and return to setup after deletion', async () => {
+  const elements = new Map();
+  const calls = [];
+  let deleted = false, copied;
+  const element = selector => {
+    if (!elements.has(selector)) elements.set(selector, { innerHTML: '', value: 'en' });
+    return elements.get(selector);
+  };
+  const context = vm.createContext({
+    bindSearchLanguageExample() {}, shell() {}, t: text => text, $: element, esc: value => String(value ?? ''),
+    badge: () => '', installCard: () => { throw new Error('Embedded mode must not render install buttons'); },
+    button: (label, id) => `<button id="${id}">${label}</button>`, languageOptions: () => '',
+    settingsBackupCard: () => '', bindSettingsBackup() {},
+    api: async (url, options) => { calls.push({ url, options }); return { canEditName: true, name: 'Owner', manifestUrl: 'http://localhost:3000/private/manifest.json' }; },
+    run: async (_button, work) => work(), confirmAction: async () => true,
+    copy: value => { copied = value; }, onDeleted: () => { deleted = true; },
+  });
+  vm.runInContext(source('personal.js'), context);
+  await vm.runInContext('personal("private", { embedded: true, onDeleted })', context);
+  assert.match(element('#main').innerHTML, /Manifest URL/);
+  assert.doesNotMatch(element('#main').innerHTML, /id="name"|Install in Stremio|Install in Nuvio/);
+  element('#copy-manifest').onclick();
+  assert.equal(copied, 'http://localhost:3000/private/manifest.json');
+  await element('#delete-account').onclick();
+  assert.equal(deleted, true);
+  assert.equal(calls.at(-1).url, '/auth/logout/private');
+  assert.equal(calls.at(-1).options.token, 'private');
+});

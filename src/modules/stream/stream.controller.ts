@@ -90,17 +90,15 @@ export class StreamController {
   @ApiResponse({ status: 200, type: ManifestResponseDto })
   async getManifest(@Req() req: Request): Promise<ManifestResponseDto> {
     const nodeEnv = this.configService.get<string>("server.nodeEnv");
-    const embedded = this.configService.get<boolean>("server.embedded");
     const labels: string[] = [];
     if (nodeEnv === "development") labels.push("Dev");
-    if (embedded) labels.push("Embedded");
-    const name = labels.length ? `StreamGram (${labels.join(", ")})` : "StreamGram";
+    if (this.instanceConfig.isEmbedded()) labels.push("Embedded");
     const settingsUrl = `${this.getBaseUrl()}/?action=settings&token=${req.user.token}`;
 
     return {
       id: "community.telegram-stream-addon",
       version: "1.3.1",
-      name,
+      name: `StreamGram${labels.length ? ` (${labels.join(", ")})` : ""}`,
       description:
         "Search and stream movies/series directly from Telegram. Access your Telegram folders and channels in Stremio.",
       logo: "https://i.ibb.co/Hf8xxJbL/logo-icon-transparent.png",

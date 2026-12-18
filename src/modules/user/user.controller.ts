@@ -20,6 +20,7 @@ import {
   TelegramNestService,
 } from "../telegram/telegram.service";
 import { ChannelInfo } from "../telegram/types";
+import { AddonManifestExportService } from "./addon-manifest-export.service";
 import { InstanceConfigService } from "./instance-config.service";
 import { UserService } from "./user.service";
 import { UpdateChannelsDto } from "./dto/update-channels.dto";
@@ -45,6 +46,7 @@ export class UserController {
     private readonly cache: CacheService,
     private readonly instanceConfig: InstanceConfigService,
     private readonly management: ManagementService,
+    private readonly addon: AddonManifestExportService,
   ) {}
 
   @Get("settings")
@@ -397,6 +399,7 @@ export class UserController {
   }
 
   private getBaseUrl(request: Request): string {
+    if (this.instanceConfig.isEmbedded()) return this.addon.baseUrl();
     const configured =
       this.instanceConfig.getConfig().publicUrl ||
       this.configService.get<string>("server.publicUrl", "");

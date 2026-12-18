@@ -1,3 +1,4 @@
+import { embedded } from "./embedded.js";
 import { passwordReset } from "./password-reset.js";
 import { t, applyLanguage } from "./i18n.js";
 import { $, api, button, errorMessage, shell } from "./shared.js";
@@ -12,14 +13,15 @@ async function start() {
     history.replaceState(null, "", location.pathname + location.search);
     return passwordReset(token);
   }
-  // Route before fetching bootstrap/admin data, even with an existing admin cookie.
+  const mode = await api("/setup/status");
+  if (mode.embedded) return embedded();
+  // Personal context takes precedence over the existing admin session.
   if (params.has("token") || params.get("action") === "settings") {
     if (!params.get("token")) throw new Error("Missing personal account link");
     return personal(params.get("token"));
   }
   if (params.has("invite")) return invitation(params.get("invite"));
-  const status = await api("/setup/status");
-  return status.managementInitialized ? admin() : setup();
+  return mode.managementInitialized ? admin() : setup();
 }
 start().catch((error) => {
   shell();
