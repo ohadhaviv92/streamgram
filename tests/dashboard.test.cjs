@@ -63,7 +63,7 @@ test('Russian, Arabic and Spanish cover every Hebrew dashboard translation', () 
   }
 });
 
-function authHarness(respond) {
+function authHarness(respond, authOptions = { token: "private" }) {
   const elements = new Map();
   const timers = new Map();
   const calls = [];
@@ -87,9 +87,11 @@ function authHarness(respond) {
     api: async (url, options) => { calls.push({ url, options }); return respond(url, options); },
     errorMessage: error => errors.push(error),
     run: async (_, work) => { try { await work(); } catch (error) { errors.push(error); } },
+    restoreOffers: [], authOptions,
+    offerSettingsRestore: async (token, options) => { vm.runInContext("restoreOffers", context).push({ token, options }); return false; },
     connected: [],
   });
-  vm.runInContext(source('auth.js') + '\nconnect({token: "private"}, token => connected.push(token));', context);
+  vm.runInContext(source('auth.js') + '\nconnect(authOptions, token => connected.push(token));', context);
   const settle = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
   const fire = async (ms) => {
     const entry = [...timers.entries()].find(([, timer]) => timer.ms === ms);
@@ -156,6 +158,38 @@ test('closing QR dialog clears polling and expiry timers', async () => {
   await h.settle();
   h.dialog.close();
   assert.equal(h.timers.size, 0);
+});
+
+test('QR login offers settings restoration for admin onboarding, invitations, and reconnect before delivering the private link', async () => {
+  for (const options of [{}, { invite: 'invitation-secret' }, { token: 'private' }]) {
+    const h = authHarness(url => url.endsWith('generate') ? qr : { user: { token: 'connected-token' } }, options);
+    await h.settle();
+    await h.fire(2000);
+    const offers = vm.runInContext('restoreOffers', h.context);
+    assert.equal(offers.length, 1);
+    assert.equal(offers[0].token, 'connected-token');
+    assert.equal(offers[0].options.afterLogin, true);
+    assert.deepEqual(Array.from(vm.runInContext('connected', h.context)), ['connected-token']);
+    assert.equal(h.dialog.open, false);
+  }
+});
+
+test('phone login preserves delivery of the private link even if the backup prompt fails', async () => {
+  const h = authHarness(url => {
+    if (url.endsWith('generate')) return qr;
+    if (url.endsWith('send-code')) return { attemptId: 'phone-attempt', message: 'Code sent' };
+    return { user: { token: 'phone-token' } };
+  });
+  await h.settle();
+  h.element('#phone-mode').onclick();
+  h.element('#phone').value = '+11111';
+  await h.element('#send-code').onsubmit({ preventDefault() {} });
+  await h.settle();
+  vm.runInContext('offerSettingsRestore = async () => { throw new Error("Prompt failed"); };', h.context);
+  h.element('#code').value = '12345';
+  await h.element('#verify-code').onsubmit({ preventDefault() {} });
+  await h.settle();
+  assert.deepEqual(Array.from(vm.runInContext('connected', h.context)), ['phone-token']);
 });
 test('language selector preserves the account URL and updates an existing language parameter', () => {
   const elements = { '#app': {}, '#ui-language': {} };
@@ -428,7 +462,7 @@ test('personal page hides account names and saves language without changing the 
     api: async (url, options) => { calls.push({ url, options }); return { name: 'Admin label' }; },
     run: async (_, work) => work(), toast() {},
   });
-  vm.runInContext(source('personal.js'), context);
+  vm.runInContext('const settingsBackupCard = () => \"\"; const bindSettingsBackup = () => {};\n' + source('personal.js'), context);
   await vm.runInContext('personal("private")', context);
   assert.doesNotMatch(element('#main').innerHTML, /Admin label|id="name"|Display name/);
   await element('#preferences').onsubmit({ preventDefault() {} });
@@ -450,7 +484,7 @@ test('signed-in admins edit the account name in the original preferences form', 
     api: async (url, options) => { calls.push({ url, options }); return { canEditName: true, name: 'Admin label' }; },
     run: (_, work) => { saving = work(); return saving; }, toast() {},
   });
-  vm.runInContext(source('personal.js'), context);
+  vm.runInContext('const settingsBackupCard = () => \"\"; const bindSettingsBackup = () => {};\n' + source('personal.js'), context);
   await vm.runInContext('personal("private")', context);
   assert.match(element('#main').innerHTML, /<h1>Admin label<\/h1>/);
   assert.match(element('#main').innerHTML, /id="name".*value="Admin label"/);
@@ -520,7 +554,7 @@ test('live channel selections are searchable and saved independently from video 
     clearTimeout() {},
     run: async (_, work) => work(), toast() {},
   });
-  vm.runInContext(source('personal.js'), context);
+  vm.runInContext('const settingsBackupCard = () => \"\"; const bindSettingsBackup = () => {};\n' + source('personal.js'), context);
   await vm.runInContext('personal("private")', context);
   await element('#load-sources').onclick();
   assert.equal(element('#liveChannels-list').children[0].children[1].textContent, 'News Live · @news_live');
@@ -670,7 +704,7 @@ test('personal dashboard supports custom series preview, create, edit, rescan, a
     clearTimeout() {},
     run: async (_, work) => work(), toast() {},
   });
-  vm.runInContext(source('personal.js'), context);
+  vm.runInContext('const settingsBackupCard = () => \"\"; const bindSettingsBackup = () => {};\n' + source('personal.js'), context);
   await vm.runInContext('personal("private")', context);
   await element('#load-sources').onclick();
 
@@ -995,4 +1029,178 @@ test('HTTP skips the Stremio HTTPS check without a connection warning, while API
   assert.equal(warning.hidden, false);
   assert.match(warning.innerHTML, /TMDB API/);
   assert.doesNotMatch(warning.innerHTML, /HTTPS for Stremio/);
+});
+
+const backupPreview = {
+  success: true, status: 'available', available: true, messageId: 42,
+  contentHash: 'a'.repeat(64), createdAt: '2026-12-18T10:00:00.000Z',
+  counts: { folders: 1, channels: 2, liveChannels: 3, seriesChannels: 4, customSeries: 5 },
+};
+function backupHarness(respond, options = { afterLogin: true }) {
+  const elements = new Map(), calls = [], toasts = [], listeners = new Map();
+  const element = selector => {
+    if (!elements.has(selector)) elements.set(selector, { disabled: false, textContent: '', innerHTML: '' });
+    return elements.get(selector);
+  };
+  const d = {
+    open: true,
+    addEventListener(type, fn) { if (!listeners.has(type)) listeners.set(type, []); listeners.get(type).push(fn); },
+    close() { this.open = false; for (const fn of listeners.get('close') || []) fn(); },
+  };
+  const context = vm.createContext({
+    t: text => text, language: 'en', esc: value => String(value), $: element,
+    button: () => '', dialog: () => d, toast: value => toasts.push(value),
+    api: async (path, options) => { calls.push({ path, options }); return respond(path, options); },
+  });
+  vm.runInContext(source('settings-backup.js'), context);
+  context.restoreOptions = options;
+  const result = vm.runInContext('offerSettingsRestore("private", restoreOptions)', context);
+  const settle = async () => { for (let i = 0; i < 15; i++) await Promise.resolve(); };
+  return { context, element, calls, toasts, dialog: d, result, settle };
+}
+
+test('settings backup discovery previews date and counts without applying settings; Skip and dismissal preserve preferences', async () => {
+  for (const dismiss of ['skip', 'close']) {
+    const h = backupHarness(() => backupPreview);
+    await h.settle();
+    assert.match(h.element('#restore-preview').innerHTML, /2026/);
+    assert.match(h.element('#restore-preview').innerHTML, /Custom series: 5/);
+    assert.equal(h.element('#restore-confirm').disabled, false);
+    if (dismiss === 'skip') h.element('#restore-skip').onclick(); else h.dialog.close();
+    assert.equal(await h.result, false);
+    assert.equal(h.calls.length, 1);
+    assert.equal(h.calls[0].options.token, 'private');
+  }
+});
+
+test('settings restoration sends only the previewed ID and hash after confirmation', async () => {
+  const h = backupHarness(path => path.endsWith('/restore') ? { success: true } : backupPreview);
+  await h.settle();
+  await h.element('#restore-confirm').onclick();
+  assert.equal(await h.result, true);
+  const request = h.calls[1];
+  assert.equal(request.path, '/settings/backup/restore');
+  assert.equal(request.options.method, 'POST');
+  assert.equal(request.options.token, 'private');
+  assert.deepEqual(JSON.parse(JSON.stringify(request.options.body)), { messageId: 42, contentHash: 'a'.repeat(64) });
+  assert.deepEqual(h.toasts, ['Settings restored']);
+});
+
+test('missing login backups continue immediately; failed checks allow retry or skip without blocking login', async () => {
+  const missing = backupHarness(() => ({ available: false, status: 'missing' }));
+  assert.equal(await missing.result, false);
+  const h = backupHarness(() => { throw new Error('Telegram unavailable'); });
+  await h.settle();
+  assert.match(h.element('#restore-preview').textContent, /Unable to check/);
+  assert.equal(h.element('#restore-confirm').textContent, 'Retry');
+  await h.element('#restore-confirm').onclick();
+  assert.equal(h.calls.length, 2);
+  h.element('#restore-skip').onclick();
+  assert.equal(await h.result, false);
+});
+
+test('a changed backup requires a fresh preview and another confirmation, and failed restore can be skipped', async () => {
+  let reads = 0, restores = 0;
+  const h = backupHarness(path => {
+    if (!path.endsWith('/restore')) return { ...backupPreview, contentHash: (++reads === 1 ? 'a' : 'b').repeat(64) };
+    if (++restores === 1) throw Object.assign(new Error('Changed'), { status: 409 });
+    return { success: true };
+  });
+  await h.settle();
+  await h.element('#restore-confirm').onclick();
+  assert.match(h.element('#restore-preview').textContent, /changed/);
+  assert.equal(h.dialog.open, true);
+  await h.element('#restore-confirm').onclick();
+  assert.equal(restores, 1);
+  assert.equal(reads, 2);
+  await h.element('#restore-confirm').onclick();
+  assert.equal(await h.result, true);
+  assert.equal(h.calls[3].options.body.contentHash, 'b'.repeat(64));
+
+  const failed = backupHarness(path => {
+    if (path.endsWith('/restore')) throw new Error('Telegram unavailable');
+    return backupPreview;
+  });
+  await failed.settle();
+  await failed.element('#restore-confirm').onclick();
+  assert.match(failed.element('#restore-preview').textContent, /Unable to restore/);
+  assert.equal(failed.element('#restore-skip').disabled, false);
+  failed.element('#restore-skip').onclick();
+  assert.equal(await failed.result, false);
+});
+
+test('closing the restore prompt during discovery ignores late results', async () => {
+  let finish;
+  const h = backupHarness(() => new Promise(resolve => { finish = resolve; }));
+  h.dialog.close();
+  assert.equal(await h.result, false);
+  finish(backupPreview);
+  await h.settle();
+  assert.equal(h.calls.length, 1);
+});
+
+test('all backup status messages are explicit and translated in every dashboard language', async () => {
+  const { context } = locale();
+  for (const status of ['invalid', 'unsupported', 'oversized', 'identity-mismatch']) {
+    const h = backupHarness(() => ({ available: false, status }));
+    await h.settle();
+    assert.ok(h.element('#restore-preview').innerHTML.length > 10);
+    assert.equal(h.element('#restore-confirm').textContent, 'Retry');
+    h.dialog.close();
+    await h.result;
+  }
+  const keys = Array.from(source('settings-backup.js').matchAll(/"([^"\n]+)"/g), match => match[1])
+    .filter(text => /[A-Z]/.test(text[0]) && !text.startsWith('GET') && text !== 'POST');
+  for (const lang of ['he', 'ru', 'ar', 'es']) {
+    for (const key of keys) {
+      assert.ok(vm.runInContext(`${lang}[${JSON.stringify(key)}]`, context), `${lang}: ${key}`);
+    }
+  }
+});
+
+test('login waits for the restore choice before navigating to the private account', async () => {
+  const h = authHarness(url => url.endsWith('generate') ? qr : { user: { token: 'connected-token' } });
+  await h.settle();
+  vm.runInContext('let finishRestore; offerSettingsRestore = () => new Promise(resolve => { finishRestore = resolve; });', h.context);
+  const polling = h.fire(2000);
+  await h.settle();
+  assert.equal(vm.runInContext('connected.length', h.context), 0);
+  vm.runInContext('finishRestore(false)', h.context);
+  await polling;
+  assert.deepEqual(Array.from(vm.runInContext('connected', h.context)), ['connected-token']);
+});
+
+test('personal backup controls discover on load, save only on click, and report recoverable save failures', async () => {
+  const elements = new Map(), calls = [], toasts = [];
+  const card = { isConnected: true };
+  const element = selector => {
+    if (selector === '#settings-backup') return card;
+    if (!elements.has(selector)) elements.set(selector, { disabled: false, innerHTML: '', textContent: '' });
+    return elements.get(selector);
+  };
+  let failSave = false;
+  const context = vm.createContext({
+    t: text => text, language: 'en', esc: value => String(value), $: element,
+    toast: value => toasts.push(value), run: async (_, work) => work(),
+    api: async (path, options) => {
+      calls.push({ path, options });
+      if (options.method === 'POST' && failSave) throw new Error('Telegram unavailable');
+      return options.method === 'POST' ? backupPreview : { available: false, status: 'missing' };
+    },
+  });
+  vm.runInContext(source('settings-backup.js') + '\nbindSettingsBackup("private", () => {});', context);
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].options.method, undefined);
+  assert.equal(element('#backup-restore').disabled, true);
+  await element('#backup-save').onclick();
+  assert.equal(calls[1].options.method, 'POST');
+  assert.equal(calls[1].options.token, 'private');
+  assert.equal(calls[1].options.body, undefined);
+  assert.equal(element('#backup-restore').disabled, false);
+  assert.deepEqual(toasts, ['Settings backed up']);
+  failSave = true;
+  await element('#backup-save').onclick();
+  assert.match(element('#backup-status').textContent, /Unable to back up/);
+  assert.equal(toasts.length, 1);
 });

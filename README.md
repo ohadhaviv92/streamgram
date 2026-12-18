@@ -316,6 +316,32 @@ Set `STREAMGRAM_EMBEDDED=1` before importing `dist/main.js`, await its exported
 `await startStreamGram({ embedded: true })` after loading your environment.
 Embedded mode leaves process signals and exit status to the host.
 
+## Personal settings backup in Telegram
+
+In your **Personal account**, use **Telegram settings backup → Back up settings**
+to save your persisted preferences to **Saved Messages**. Save any pending edits
+first. Backups are manual: repeat this after changing preferences. StreamGram
+updates one `streamgram-settings.json` document rather than sending a new copy
+on each save. If you delete the document, the next backup creates it again.
+
+This backup includes personal search language, selected folders/channels, Live TV
+selections, series channels, and custom series definitions. It excludes Telegram
+session strings, private account links/tokens, phone numbers, display names, server
+credentials, and generated media indexes. No notification bot is needed.
+
+After phone or QR login, StreamGram checks the connected account's Saved Messages
+and offers **Restore settings** or **Skip**. You can also restore from the personal
+backup card. Confirming restores all backed-up preferences, including empty
+selections, while keeping the current Telegram connection and private link.
+Inherited search language follows the destination instance's default. Unavailable
+sources stay selected; restoring does not join channels or recreate Telegram folders.
+
+This works in regular and embedded mode and across installations using the same
+Telegram account. Lookup or restore failures do not undo login; retry or skip.
+Deleting a local account leaves its Saved Messages backup in Telegram. The backup
+is limited to 1 MiB. This is separate from the full-instance admin backups below,
+which include sessions and credentials.
+
 ## Optional Admin Features
 
 Admin protection, Telegram notifications, password recovery, and backups are **optional**. Configure them in **Admin settings**; a notification bot is not required for streaming.

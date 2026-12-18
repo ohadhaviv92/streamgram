@@ -1,3 +1,4 @@
+import { offerSettingsRestore } from "./settings-backup.js";
 import { t } from "./i18n.js";
 import { $, api, button, dialog, errorMessage, run } from "./shared.js";
 export function connect(context, onConnected) {
@@ -10,7 +11,8 @@ export function connect(context, onConnected) {
     qrToken,
     attemptId,
     phone,
-    generation = 0;
+    generation = 0,
+    completed = false;
   const clear = () => {
     clearTimeout(timer);
     clearTimeout(expiryTimer);
@@ -18,9 +20,15 @@ export function connect(context, onConnected) {
   };
   d.addEventListener("close", clear);
   const complete = async (data) => {
+    if (completed) return;
+    completed = true;
     if (d.open) d.close();
-    // A successful response must deliver the private link even if the dialog closed during verification.
-    await onConnected(data.user.token);
+    try {
+      await offerSettingsRestore(data.user.token, { afterLogin: true });
+    } finally {
+      // Always deliver the private link, even if backup discovery or rendering fails.
+      await onConnected(data.user.token);
+    }
   };
   function qr() {
     clear();

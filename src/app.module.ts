@@ -1,3 +1,4 @@
+import { SettingsBackupModule } from "./modules/settings-backup/settings-backup.module";
 import { NotificationsModule } from "./modules/notifications/notifications.module";
 import { ManagementModule } from "./modules/management/management.module";
 import { Module } from "@nestjs/common";
@@ -45,6 +46,7 @@ import { DashboardController } from "./dashboard.controller";
     SetupModule,
     ManagementModule,
     NotificationsModule,
+    SettingsBackupModule,
   ],
 })
 export class AppModule {}

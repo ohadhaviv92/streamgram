@@ -79,6 +79,53 @@ Backups support the users map, per-account language, names, Telegram identity, a
 
 Keep `data/` and backups private: they contain Telegram session strings and instance credentials. Never log session strings or include them in public/personal responses. Multiple server processes must not share one config file; invitation atomicity assumes the application's single-process deployment model.
 
+### Personal settings backups in Saved Messages
+
+These backups are separate from full-instance admin export/import. They work in
+regular and embedded mode, require the account's explicit private token through
+`PersonalGuard`, and use the existing same-origin protection for mutations.
+An admin browser cookie alone does not select an account.
+
+- `GET /settings/backup`: discover the newest matching document in the account's
+  Saved Messages. Returns `success`, `available`, and `status`. Available backups
+  also include `messageId`, SHA-256 `contentHash`, `createdAt`, and `counts`
+  (`folders`, `channels`, `liveChannels`, `seriesChannels`, `customSeries`).
+- `POST /settings/backup`: manually snapshot persisted preferences and create or
+  update the document; returns the same preview metadata.
+- `POST /settings/backup/restore { "messageId": 123, "contentHash": "…" }`:
+  refetch and validate the confirmed document before atomically replacing the
+  account's preferences. Returns `{ "success": true }`. A changed, deleted, or
+  invalid document returns HTTP 409 and requires another preview/confirmation.
+
+Discovery status is one of `available`, `missing`, `invalid`, `unsupported`,
+`oversized`, or `identity-mismatch`. Corrupt or unsupported latest backups do not
+silently fall back to older copies. Telegram failures return HTTP 503 without
+request or payload details. An account deleted or reconnected during Telegram
+I/O cannot finish an operation with the old session.
+
+Documents use the filename `streamgram-settings.json` and first caption line
+`StreamGramSettingsBackup`. The version-1 JSON envelope contains `version`,
+`createdAt` (ISO timestamp), `telegramId`, and `settings`. Settings explicitly
+contain `language` (supported language or `null` for instance default),
+`selectedFolders`, `selectedChannels`, `selectedLiveChannels`,
+`selectedSeriesChannels`, and `customSeries` (`id`, `channelId`, `title`, `keywords`).
+All lists are present, including empty lists. Extra fields are rejected. Documents
+are limited to 1 MiB and must belong to the authenticated Telegram identity.
+
+No session strings, private account tokens/links, phone numbers, admin-managed
+names, server credentials, or generated indexes are included. Restore preserves
+identity and login, invalidates account-specific derived caches and series indexes,
+and leaves other accounts unchanged. Existing custom-series IDs can be restored
+with changed definitions; indexes rebuild on demand. Local account deletion does
+not delete the Telegram document.
+
+The shared browser login handler uses the returned private token to discover the
+backup after authentication; phone/QR response contracts remain unchanged. Hosts
+embedding the API can use the same endpoints and must obtain the user's restore
+choice before calling the restore endpoint. Backups are never saved automatically.
+Concurrent backup operations are serialized per local account; this is backup and
+restore, not synchronization between installations.
+
 ### International phone numbers and two-step verification
 
 Phone entry accepts international country codes without selecting a default country. Spaces, dashes and parentheses are normalized, and the `00` international prefix is accepted alongside `+`. Bare local numbers starting with a trunk zero are rejected rather than assigned a country.

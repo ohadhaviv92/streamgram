@@ -259,6 +259,35 @@ describe("SeriesChannelService & JSON index", () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
+  it("rebuilds restored custom definitions with the same ID without clearing another account's indexes", async () => {
+    customByUser["user-a"] = [{ id: "sameid", channelId: "-100555", title: "Old title", keywords: ["ep"] }];
+    await service.getMeta(user, "cs_sameid", "https://stream.example/user-a");
+    expect(repo.getChannel("user-a", "cs_sameid")?.title).toBe("Old title");
+    selectedByUser["user-b"] = ["-100555"];
+    await service.getMeta({ ...user, token: "user-b" }, "-100555", "https://stream.example/user-b");
+    customByUser["user-a"] = [{ id: "sameid", channelId: "-100555", title: "Restored title", keywords: ["ep2"] }];
+    events.emit("settingsRestored", "user-a");
+    expect(repo.getChannel("user-a", "cs_sameid")).toBeNull();
+    expect(repo.getChannel("user-b", "-100555")).not.toBeNull();
+    await service.getMeta(user, "cs_sameid", "https://stream.example/user-a");
+    expect(repo.getChannel("user-a", "cs_sameid")?.title).toBe("Restored title");
+    expect(repo.getEpisodes("user-a", "cs_sameid")).toHaveLength(1);
+    expect(telegram.scanChannelVideos.mock.calls[telegram.scanChannelVideos.mock.calls.length - 1]?.[3]).toMatchObject({ minId: 0, queries: ["ep2"] });
+  });
+
+  it("discards scans started before restore without replacing fresh indexes or sharing stale work", async () => {
+    let finish: (value: unknown) => void = () => undefined;
+    telegram.scanChannelVideos.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    const stale = service.rescanChannel(user, "-100555");
+    const rejection = expect(stale).rejects.toThrow("Unable to scan");
+    events.emit("settingsRestored", "user-a");
+    await service.rescanChannel(user, "-100555");
+    expect(repo.getChannel("user-a", "-100555")?.lastMessageId).toBe(20);
+    finish({ peer: { kind: "channel", id: "555", accessHash: "999" }, title: "Stale", highestMessageId: 999, truncated: false, videos: [] });
+    await rejection;
+    expect(repo.getChannel("user-a", "-100555")?.lastMessageId).toBe(20);
+  });
+
   it("scans once, caches for 10 min, and serves meta & direct streams with 0 extra RPCs", async () => {
     const meta1 = await service.getMeta(user, "-100555", "https://stream.example/user-a");
     expect(telegram.scanChannelVideos).toHaveBeenCalledTimes(1);

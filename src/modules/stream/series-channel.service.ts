@@ -162,6 +162,18 @@ export class SeriesChannelService implements OnApplicationShutdown {
   private readonly backgroundQueue: Array<() => Promise<void>> = [];
   private activeBackgroundScans = 0;
   private shuttingDown = false;
+  private scanRevision = 0;
+  private readonly userScanRevision = new Map<string, number>();
+
+  private readonly onSettingsRestored = (token: string) => {
+    this.userScanRevision.set(token, ++this.scanRevision);
+    this.onAccountDeleted(token);
+    const prefix = `${token}:`;
+    // Existing scans may finish, but their generation check prevents stale writes.
+    for (const key of this.inFlight.keys()) {
+      if (key.startsWith(prefix)) this.inFlight.delete(key);
+    }
+  };
 
   private readonly onAccountDeleted = (token: string) => {
     this.evictUserCache(token);
@@ -198,6 +210,7 @@ export class SeriesChannelService implements OnApplicationShutdown {
     this.instanceConfig.events.on("accountDeleted", this.onAccountDeleted);
     this.instanceConfig.events.on("accountsReset", this.onAccountsReset);
     this.instanceConfig.events.on("accountsChanged", this.onAccountsChanged);
+    this.instanceConfig.events.on("settingsRestored", this.onSettingsRestored);
   }
 
   onApplicationShutdown(): void {
@@ -206,6 +219,7 @@ export class SeriesChannelService implements OnApplicationShutdown {
     this.instanceConfig.events.off("accountDeleted", this.onAccountDeleted);
     this.instanceConfig.events.off("accountsReset", this.onAccountsReset);
     this.instanceConfig.events.off("accountsChanged", this.onAccountsChanged);
+    this.instanceConfig.events.off("settingsRestored", this.onSettingsRestored);
   }
 
   private customIndexKey(id: string): string {
@@ -1197,13 +1211,14 @@ export class SeriesChannelService implements OnApplicationShutdown {
     const running = this.inFlight.get(key);
     if (running) return running;
 
+    const revision = this.userScanRevision.get(user.token);
     const task = this.executeScan(user, seriesId, forceFull)
       .catch((error) => {
-        this.scanErrors.set(key, (error as Error).message || "Scan failed");
+        if (revision === this.userScanRevision.get(user.token)) this.scanErrors.set(key, (error as Error).message || "Scan failed");
         throw error;
       })
       .finally(() => {
-        this.inFlight.delete(key);
+        if (this.inFlight.get(key) === task) this.inFlight.delete(key);
       });
 
     this.inFlight.set(key, task);
@@ -1215,6 +1230,7 @@ export class SeriesChannelService implements OnApplicationShutdown {
     seriesId: string,
     forceFull: boolean,
   ): Promise<CachedChannelBundle | null> {
+    const revision = this.userScanRevision.get(user.token);
     const target = this.resolveTarget(user.token, seriesId);
     if (!target) return null;
 
@@ -1235,7 +1251,7 @@ export class SeriesChannelService implements OnApplicationShutdown {
       },
     );
 
-    if (!scan) return null;
+    if (!scan || revision !== this.userScanRevision.get(user.token)) return null;
     const now = Date.now();
     this.scanErrors.delete(key);
 

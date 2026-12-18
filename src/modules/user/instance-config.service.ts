@@ -447,6 +447,33 @@ export class InstanceConfigService implements OnModuleInit {
     });
   }
 
+  /** Replace only portable preferences in one atomic configuration write. */
+  restorePersonalSettings(token: string, settings: {
+    language: SupportedLanguage | null;
+    selectedFolders: number[];
+    selectedChannels: string[];
+    selectedLiveChannels: string[];
+    selectedSeriesChannels: string[];
+    customSeries: CustomSeriesEntry[];
+  }): void {
+    const entry = this.getUserByToken(token);
+    if (!entry) throw new UnauthorizedException("Invalid user token");
+    this.commit({
+      ...this.persisted,
+      users: { ...this.getUsers(), [token]: {
+        ...entry,
+        language: settings.language ?? undefined,
+        selectedFolders: [...settings.selectedFolders],
+        selectedChannels: [...settings.selectedChannels],
+        selectedLiveChannels: [...settings.selectedLiveChannels],
+        selectedSeriesChannels: [...settings.selectedSeriesChannels],
+        customSeries: settings.customSeries.map(({ id, channelId, title, keywords }) => ({ id, channelId, title, keywords: [...keywords] })),
+      } },
+    });
+    this.events.emit("settingsRestored", token);
+    this.events.emit("accountsChanged");
+  }
+
   isSetupComplete(): boolean {
     const config = this.getConfig();
     const hasUser = Object.keys(this.persisted.users ?? {}).length > 0;
