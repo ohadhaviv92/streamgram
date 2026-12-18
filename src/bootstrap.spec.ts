@@ -19,12 +19,14 @@ jest.mock("./logger", () => ({ logger: { info: jest.fn(), error: jest.fn() } }))
 
 describe("application lifecycle", () => {
   function application() {
+    let embedded = false;
+    const instance = { getConfig: () => ({ publicUrl: "" }), isEmbedded: () => embedded, configureEmbeddedMode: (value: boolean) => { embedded = value; } };
     return {
       enableShutdownHooks: jest.fn(),
       use: jest.fn(),
       useGlobalPipes: jest.fn(),
       get: jest.fn((type) => {
-        if (type === InstanceConfigService) return { getConfig: () => ({ publicUrl: "" }) };
+        if (type === InstanceConfigService) return instance;
         return { get: (_key: string, fallback: unknown) => fallback };
       }),
       listen: jest.fn().mockResolvedValue(undefined),

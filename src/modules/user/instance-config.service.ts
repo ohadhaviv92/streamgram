@@ -42,6 +42,7 @@ export class InstanceConfigService implements OnModuleInit {
   private readonly dataDir: string;
   private readonly configPath: string;
   private persisted: PersistedInstanceConfig = {};
+  private embeddedOverride?: boolean;
   securityRevision = 0;
   notificationsRevision = 0;
   readonly events = new EventEmitter();
@@ -474,11 +475,28 @@ export class InstanceConfigService implements OnModuleInit {
     this.events.emit("accountsChanged");
   }
 
+  configureEmbeddedMode(embedded: boolean): void {
+    this.embeddedOverride = embedded;
+  }
+
+  isEmbedded(): boolean {
+    return this.embeddedOverride ?? this.configService.get<boolean>("server.embedded", false);
+  }
+
+  credentialVisibility() {
+    const visible = !this.isEmbedded() || this.configService.get<boolean>("integration.embeddedShowEnvCredentials", false);
+    return {
+      apiId: visible || Boolean(this.numberValue(this.persisted.telegram?.apiId)) || !this.numberValue(process.env.TELEGRAM_API_ID, this.configService.get<number>("telegram.apiId", 0)),
+      apiHash: visible || this.hasValue(this.persisted.telegram?.apiHash) || !this.firstNonEmpty(process.env.TELEGRAM_API_HASH, this.configService.get<string>("telegram.apiHash", "")),
+      tmdbBearerToken: visible || this.hasValue(this.persisted.tmdb?.bearerToken) || !this.firstNonEmpty(process.env.TMDB_BEARER_TOKEN, this.configService.get<string>("tmdb.bearerToken", "")),
+    };
+  }
+
   isSetupComplete(): boolean {
     const config = this.getConfig();
     const hasUser = Object.keys(this.persisted.users ?? {}).length > 0;
     return Boolean(
-      config.publicUrl &&
+      (this.isEmbedded() || config.publicUrl) &&
         config.telegram.apiId &&
         config.telegram.apiHash &&
         hasUser &&
@@ -490,7 +508,7 @@ export class InstanceConfigService implements OnModuleInit {
     const config = this.getConfig();
     const missing: string[] = [];
 
-    if (!config.publicUrl) missing.push("publicUrl");
+    if (!this.isEmbedded() && !config.publicUrl) missing.push("publicUrl");
     if (!config.telegram.apiId) missing.push("telegram.apiId");
     if (!config.telegram.apiHash) missing.push("telegram.apiHash");
     if (!config.tmdb.bearerToken) missing.push("tmdb.bearerToken");

@@ -1013,6 +1013,7 @@ describe("HTTP management and personal access", () => {
   it("exposes no private data in public status and closes bootstrap", async () => {
     const status = await request("/setup/status");
     expect(status.data).toEqual({
+      embedded: false,
       managementInitialized: true,
       passwordRequired: true,
     });

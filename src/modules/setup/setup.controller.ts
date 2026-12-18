@@ -48,6 +48,7 @@ export class SetupController {
   @Get("status")
   getStatus() {
     return {
+      embedded: this.instanceConfig.isEmbedded(),
       managementInitialized: this.instanceConfig.isManagementInitialized(),
       passwordRequired: this.instanceConfig.isProtected(),
     };
@@ -76,16 +77,18 @@ export class SetupController {
   @UseGuards(AdminGuard)
   configuration() {
     const config = this.instanceConfig.getConfig();
+    const visibility = this.instanceConfig.credentialVisibility();
     return {
+      credentialVisibility: visibility,
       publicUrl: config.publicUrl,
       apiIdConfigured: Boolean(config.telegram.apiId),
-      apiIdPreview: this.credentialPreview(
+      apiIdPreview: visibility.apiId ? this.credentialPreview(
         config.telegram.apiId ? String(config.telegram.apiId) : "",
-      ),
+      ) : undefined,
       apiHashConfigured: Boolean(config.telegram.apiHash),
-      apiHashPreview: this.credentialPreview(config.telegram.apiHash),
+      apiHashPreview: visibility.apiHash ? this.credentialPreview(config.telegram.apiHash) : undefined,
       tmdbConfigured: Boolean(config.tmdb.bearerToken),
-      tmdbTokenPreview: this.credentialPreview(config.tmdb.bearerToken, 70),
+      tmdbTokenPreview: visibility.tmdbBearerToken ? this.credentialPreview(config.tmdb.bearerToken, 70) : undefined,
       preferredLanguage: config.preferredLanguage,
       adminProtection: this.instanceConfig.isProtected(),
       adminPasswordConfigured: this.instanceConfig.hasAdminPassword(),

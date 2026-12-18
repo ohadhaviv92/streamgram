@@ -6,6 +6,8 @@ import { SetupController } from "./setup.controller";
 
 describe("Public bootstrap privacy", () => {
   const config = {
+    isEmbedded: jest.fn().mockReturnValue(false),
+    credentialVisibility: jest.fn().mockReturnValue({ apiId: true, apiHash: true, tmdbBearerToken: true }),
     isManagementInitialized: jest.fn().mockReturnValue(true),
     isProtected: jest.fn().mockReturnValue(true),
     getConfig: jest.fn().mockReturnValue({
@@ -26,6 +28,7 @@ describe("Public bootstrap privacy", () => {
   );
   it("returns only public initialization and protection flags", () => {
     expect(controller.getStatus()).toEqual({
+      embedded: false,
       managementInitialized: true,
       passwordRequired: true,
     });
@@ -78,4 +81,14 @@ describe("Public bootstrap privacy", () => {
       apiIdPreview: "",
     });
   });
+  it("omits previews for environment credentials hidden in embedded mode", () => {
+    (config.credentialVisibility as jest.Mock).mockReturnValueOnce({ apiId: false, apiHash: false, tmdbBearerToken: false });
+    const response = controller.configuration();
+    expect(response.apiIdConfigured).toBe(true);
+    expect(response.apiIdPreview).toBeUndefined();
+    expect(response.apiHashPreview).toBeUndefined();
+    expect(response.tmdbTokenPreview).toBeUndefined();
+    expect(JSON.stringify(response)).not.toContain("Preview");
+  });
+
 });

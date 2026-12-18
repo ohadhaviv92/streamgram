@@ -7,6 +7,6 @@ import { InstanceConfigService } from "./instance-config.service";
 @Module({
   imports: [ConfigModule],
   providers: [InstanceConfigService, AddonManifestExportService],
-  exports: [InstanceConfigService],
+  exports: [InstanceConfigService, AddonManifestExportService],
 })
 export class InstanceConfigModule {}

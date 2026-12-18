@@ -36,7 +36,7 @@ describe("Telegram library Stremio HTTP contract", () => {
         { provide: ConfigService, useValue: { get: () => undefined } },
         { provide: UserService, useValue: {} },
         { provide: CacheService, useValue: {} },
-        { provide: InstanceConfigService, useValue: { getConfig: () => ({ publicUrl: "https://example.com/base" }) } },
+        { provide: InstanceConfigService, useValue: { getConfig: () => ({ publicUrl: "https://example.com/base" }), isEmbedded: () => false } },
       ],
     }).overrideGuard(InstanceProfileGuard).useValue({
       canActivate: (context: ExecutionContext) => {

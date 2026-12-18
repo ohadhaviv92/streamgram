@@ -3,6 +3,7 @@ export default () => ({
     dataDir: process.env.DATA_DIR || "data",
   },
   integration: {
+    embeddedShowEnvCredentials: process.env.STREAMGRAM_EMBEDDED_SHOW_ENV_CREDENTIALS === "1",
     addonExportFile: process.env.STREAMGRAM_ADDON_EXPORT_FILE || "",
     addonAccountToken: process.env.STREAMGRAM_ADDON_ACCOUNT_TOKEN || "",
   },

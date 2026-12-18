@@ -1,5 +1,6 @@
 import { Transform } from "class-transformer";
 import {
+  ValidateIf,
   IsBoolean,
   MaxLength,
   IsIn,
@@ -13,6 +14,7 @@ import {
 
 export class SetupConfigDto {
   @IsOptional()
+  @ValidateIf((_object, value: unknown) => value !== "")
   @IsUrl({
     require_tld: false,
     protocols: ["http", "https"],

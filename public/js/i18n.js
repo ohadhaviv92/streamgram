@@ -1,5 +1,11 @@
 import { ru, ar, es } from "./translations.js";
 const he = {
+  "Configuration": "תצורה",
+  "Copy": "העתקה",
+  "Account selection required": "נדרשת בחירת חשבון",
+  "Set STREAMGRAM_ADDON_ACCOUNT_TOKEN to an available account token and restart the host app.": "יש להגדיר STREAMGRAM_ADDON_ACCOUNT_TOKEN לאסימון של חשבון זמין ולהפעיל מחדש את האפליקציה המארחת.",
+  "Select Telegram channels and folders to add optional catalogs. Save catalogs to apply your selection.": "בחרו ערוצים ותיקיות בטלגרם להוספת קטלוגים אופציונליים. שמרו את הקטלוגים כדי להחיל את הבחירה.",
+
   "Unable to back up settings. Try again.": "לא ניתן לגבות את ההגדרות. נסו שוב.",
   "Telegram settings backup": "גיבוי הגדרות בטלגרם",
   "Manually save your saved preferences to Telegram Saved Messages. Save changes first. Telegram login credentials are excluded. Back up again after changing settings.": "שמרו ידנית את ההעדפות בהודעות השמורות בטלגרם. שמרו שינויים תחילה. פרטי ההתחברות לטלגרם לא נכללים. בצעו גיבוי נוסף לאחר שינוי הגדרות.",

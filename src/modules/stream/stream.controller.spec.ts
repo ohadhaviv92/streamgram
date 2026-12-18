@@ -22,7 +22,7 @@ describe("Manifest name", () => {
     };
     const controller: StreamController = Reflect.construct(StreamController, [
       {}, {}, config, {}, {},
-      { getConfig: () => ({ publicUrl: "https://test.example.com" }) },
+      { getConfig: () => ({ publicUrl: "https://test.example.com" }), isEmbedded: () => embedded },
     ]);
     const manifest = await controller.getManifest({ user: { token: "account-1" } } as Request);
     expect(manifest.name).toBe(expected);

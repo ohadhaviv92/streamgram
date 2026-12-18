@@ -5,6 +5,12 @@ import * as path from "path";
 import { logger } from "../../logger";
 import { InstanceConfigService } from "./instance-config.service";
 
+export interface AddonManifestSnapshot {
+  version: 1;
+  status: "ready" | "no-account" | "selection-required" | "account-unavailable";
+  manifestUrl: string | null;
+}
+
 @Injectable()
 export class AddonManifestExportService implements OnModuleInit, OnModuleDestroy {
   private output?: string;
@@ -49,22 +55,31 @@ export class AddonManifestExportService implements OnModuleInit, OnModuleDestroy
     if (this.output) fs.rmSync(this.output, { force: true });
   }
 
-  private refresh(): void {
-    if (!this.output) return;
+  baseUrl(): string {
+    let base = this.instance.getConfig().publicUrl || `http://localhost:${this.settings.get<number>("server.port", 3000)}`;
+    if (!base.startsWith("http://") && !base.startsWith("https://")) base = `https://${base}`;
+    return base.replace(/\/+$/, "");
+  }
+
+  snapshot(): AddonManifestSnapshot {
     const connected = Object.values(this.instance.getUsers()).filter((user) => user.sessionString && user.token);
     const selected = this.settings.get<string>("integration.addonAccountToken", "");
     const user = selected ? connected.find((account) => account.token === selected)
       : connected.length === 1 ? connected[0] : undefined;
     const status = user ? "ready" : selected ? "account-unavailable"
       : connected.length > 1 ? "selection-required" : "no-account";
-    let base = this.instance.getConfig().publicUrl || `http://localhost:${this.settings.get<number>("server.port", 3000)}`;
-    if (!base.startsWith("http://") && !base.startsWith("https://")) base = `https://${base}`;
-    base = base.replace(/\/+$/, "");
+    const base = this.baseUrl();
     const manifestUrl = user ? `${base}/${encodeURIComponent(user.token)}/manifest.json` : null;
+    return { version: 1, status, manifestUrl };
+  }
+
+  private refresh(): void {
+    if (!this.output) return;
+    const snapshot = this.snapshot();
     const temporary = fs.mkdtempSync(path.join(path.dirname(this.output), ".streamgram-addon-"));
     try {
       const file = path.join(temporary, "export.json");
-      fs.writeFileSync(file, `${JSON.stringify({ version: 1, status, manifestUrl })}\n`, { mode: 0o600 });
+      fs.writeFileSync(file, `${JSON.stringify(snapshot)}\n`, { mode: 0o600 });
       fs.renameSync(file, this.output);
     } finally {
       fs.rmSync(temporary, { recursive: true, force: true });

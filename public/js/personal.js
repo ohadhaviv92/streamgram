@@ -18,20 +18,23 @@ import {
   toast,
 } from "./shared.js";
 import { connect } from "./auth.js";
-export async function personal(token) {
+export async function personal(token, { embedded = false, manifestUrl, onDeleted, onRefresh } = {}) {
   shell("personal");
   $("#main").innerHTML = `<p role="status">${t("Loading…")}</p>`;
   const data = await api("/settings", { token });
+  if (manifestUrl) data.manifestUrl = manifestUrl;
+  const refresh = onRefresh || (() => personal(token));
+  const manifest = embedded ? `<section class="card"><h2>${t("Manifest URL")}</h2><input aria-label="${t("Manifest URL")}" readonly dir="ltr" value="${esc(data.manifestUrl)}">${button("Copy", "copy-manifest")}</section>` : installCard(data.manifestUrl);
   $("#main").innerHTML =
-    `<div class="page-head"><div><div class="eyebrow">${t("Personal account")}</div><h1>${esc(data.canEditName ? data.name || t("Account") : t("Account"))}</h1></div>${badge(data.telegramConnected ? "Connected" : "Reconnect needed", data.telegramConnected ? "" : "warn")}</div>${installCard(data.manifestUrl)}<section class="card"><h2>${t("Account preferences")}</h2><form id="preferences" style="margin-top:24px"><div class="grid">${data.canEditName ? `<div class="field"><label for="name">${t("Display name")}</label><input id="name" maxlength="80" value="${esc(data.name)}" autocomplete="nickname"></div>` : ""}<div class="field"><label for="personal-language">${t("Search language")}</label><select id="personal-language" aria-describedby="personal-language-help personal-language-example">${languageOptions(data.personalLanguage || "", true)}</select><p class="hint" id="personal-language-help">${t("Sets the language for searching Telegram by movie and series titles for this account. Use instance default follows the server’s search language.")} ${t("English is always searched. Selecting another language adds searches in that language.")}</p><p class="hint" id="personal-language-example" aria-live="polite" hidden></p></div></div><button class="primary">${t("Save changes")}</button></form></section><section class="card"><details id="catalogs"><summary>${t("Channel and folder catalogs (optional)")}</summary><p>${t("Select Telegram channels and folders to add them as catalogs in Stremio and browse their content. Click Save catalogs to apply your selection. This step is optional.")}</p>${button("Load folders and channels", "load-sources")}<p id="sources-status" role="status" class="hint"></p><div id="source-lists" class="grid"></div>${button("Save catalogs", "save-sources", "primary")}</details></section>${settingsBackupCard()}<section class="card"><h2>${t("Account controls")}</h2><p>${t("Reconnect using the same Telegram account. Your private link and preferences stay the same.")}</p><div class="actions">${button("Reconnect Telegram", "reconnect")}${button("Delete account", "delete-account", "danger")}</div></section>`;
+    `<div class="page-head"><div><div class="eyebrow">${embedded ? "StreamGram" : t("Personal account")}</div><h1>${esc(data.canEditName ? data.name || t("Account") : t("Account"))}</h1></div>${badge(data.telegramConnected ? "Connected" : "Reconnect needed", data.telegramConnected ? "" : "warn")}</div>${manifest}<section class="card"><h2>${t("Account preferences")}</h2><form id="preferences" style="margin-top:24px"><div class="grid">${data.canEditName && !embedded ? `<div class="field"><label for="name">${t("Display name")}</label><input id="name" maxlength="80" value="${esc(data.name)}" autocomplete="nickname"></div>` : ""}<div class="field"><label for="personal-language">${t("Search language")}</label><select id="personal-language" aria-describedby="personal-language-help personal-language-example">${languageOptions(data.personalLanguage || "", true)}</select><p class="hint" id="personal-language-help">${t("Sets the language for searching Telegram by movie and series titles for this account. Use instance default follows the server’s search language.")} ${t("English is always searched. Selecting another language adds searches in that language.")}</p><p class="hint" id="personal-language-example" aria-live="polite" hidden></p></div></div><button class="primary">${t("Save changes")}</button></form></section><section class="card"><details id="catalogs"><summary>${t("Channel and folder catalogs (optional)")}</summary><p>${t(embedded ? "Select Telegram channels and folders to add optional catalogs. Save catalogs to apply your selection." : "Select Telegram channels and folders to add them as catalogs in Stremio and browse their content. Click Save catalogs to apply your selection. This step is optional.")}</p>${button("Load folders and channels", "load-sources")}<p id="sources-status" role="status" class="hint"></p><div id="source-lists" class="grid"></div>${button("Save catalogs", "save-sources", "primary")}</details></section>${settingsBackupCard()}<section class="card"><h2>${t("Account controls")}</h2><p>${t("Reconnect using the same Telegram account. Your private link and preferences stay the same.")}</p><div class="actions">${button("Reconnect Telegram", "reconnect")}${button("Delete account", "delete-account", "danger")}</div></section>`;
   bindSearchLanguageExample("personal-language", data.instanceLanguage);
-  bindSettingsBackup(token, () => personal(token));
+  bindSettingsBackup(token, refresh);
   $("#copy-manifest").onclick = () =>
     copy(data.manifestUrl, "Manifest copy to clipboard");
   $("#preferences").onsubmit = (e) => {
     e.preventDefault();
     run($("#preferences button"), async () => {
-      if (data.canEditName) {
+      if (data.canEditName && !embedded) {
         await api("/name", {
           method: "PUT", token, body: { name: $("#name").value },
         });
@@ -45,7 +48,7 @@ export async function personal(token) {
       toast("Changes saved");
     });
   };
-  $("#reconnect").onclick = () => connect({ token }, () => personal(token));
+  $("#reconnect").onclick = () => connect({ token }, refresh);
   $("#delete-account").onclick = async () => {
     if (
       !(await confirmAction(
@@ -54,11 +57,12 @@ export async function personal(token) {
       ))
     )
       return;
-    run($("#delete-account"), async () => {
+    return run($("#delete-account"), async () => {
       await api(`/auth/logout/${encodeURIComponent(token)}`, {
         method: "DELETE",
         token,
       });
+      if (onDeleted) return onDeleted();
       $("#main").innerHTML =
         `<section class="card empty"><h1>${t("Account deleted")}</h1><p>${t("Your connection has been removed.")}</p></section>`;
     });

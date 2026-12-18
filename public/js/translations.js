@@ -1,4 +1,9 @@
 export const ru = {
+  "Configuration": "Конфигурация",
+  "Account selection required": "Требуется выбрать аккаунт",
+  "Set STREAMGRAM_ADDON_ACCOUNT_TOKEN to an available account token and restart the host app.": "Укажите токен доступного аккаунта в STREAMGRAM_ADDON_ACCOUNT_TOKEN и перезапустите приложение.",
+  "Select Telegram channels and folders to add optional catalogs. Save catalogs to apply your selection.": "Выберите каналы и папки Telegram для добавления каталогов. Сохраните каталоги, чтобы применить выбор.",
+
   "Unable to back up settings. Try again.": "Не удалось сохранить копию настроек. Повторите попытку.",
   "Telegram settings backup": "Резервная копия настроек в Telegram",
   "Manually save your saved preferences to Telegram Saved Messages. Save changes first. Telegram login credentials are excluded. Back up again after changing settings.": "Сохраните настройки вручную в «Избранное» Telegram. Сначала сохраните изменения. Данные входа в Telegram не включаются. Повторите копирование после изменения настроек.",
@@ -349,6 +354,11 @@ export const ru = {
   "Removes cached search results, message details, folders, and channel video lists for all accounts.": "Удаляет из кэша результаты поиска, данные сообщений, папки и списки видео каналов всех аккаунтов."
 };
 export const ar = {
+  "Configuration": "الإعدادات",
+  "Account selection required": "يلزم اختيار حساب",
+  "Set STREAMGRAM_ADDON_ACCOUNT_TOKEN to an available account token and restart the host app.": "اضبط STREAMGRAM_ADDON_ACCOUNT_TOKEN على رمز حساب متاح وأعد تشغيل التطبيق المضيف.",
+  "Select Telegram channels and folders to add optional catalogs. Save catalogs to apply your selection.": "اختر قنوات ومجلدات تيليجرام لإضافة كتالوجات اختيارية. احفظ الكتالوجات لتطبيق اختيارك.",
+
   "Unable to back up settings. Try again.": "تعذر نسخ الإعدادات احتياطيًا. حاول مجددًا.",
   "Telegram settings backup": "نسخة إعدادات Telegram الاحتياطية",
   "Manually save your saved preferences to Telegram Saved Messages. Save changes first. Telegram login credentials are excluded. Back up again after changing settings.": "احفظ تفضيلاتك يدويًا في رسائل Telegram المحفوظة. احفظ التغييرات أولًا. لا تتضمن النسخة بيانات تسجيل الدخول. أنشئ نسخة جديدة بعد تغيير الإعدادات.",
@@ -699,6 +709,11 @@ export const ar = {
   "Removes cached search results, message details, folders, and channel video lists for all accounts.": "يمسح نتائج البحث وتفاصيل الرسائل والمجلدات وقوائم فيديوهات القنوات المخزنة مؤقتًا لجميع الحسابات."
 };
 export const es = {
+  "Configuration": "Configuración",
+  "Account selection required": "Es necesario seleccionar una cuenta",
+  "Set STREAMGRAM_ADDON_ACCOUNT_TOKEN to an available account token and restart the host app.": "Configura STREAMGRAM_ADDON_ACCOUNT_TOKEN con el token de una cuenta disponible y reinicia la aplicación anfitriona.",
+  "Select Telegram channels and folders to add optional catalogs. Save catalogs to apply your selection.": "Selecciona canales y carpetas de Telegram para añadir catálogos opcionales. Guarda los catálogos para aplicar tu selección.",
+
   "Unable to back up settings. Try again.": "No se pudo crear la copia de ajustes. Inténtalo de nuevo.",
   "Telegram settings backup": "Copia de ajustes en Telegram",
   "Manually save your saved preferences to Telegram Saved Messages. Save changes first. Telegram login credentials are excluded. Back up again after changing settings.": "Guarda manualmente tus preferencias en Mensajes guardados de Telegram. Guarda primero los cambios. No se incluyen las credenciales de Telegram. Repite la copia al cambiar los ajustes.",

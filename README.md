@@ -297,6 +297,7 @@ All values below are optional when using the setup wizard. Saved values in `data
 | `TMDB_BEARER_TOKEN`  | TMDB v4 Read Access Token.                                                                           |
 | `PREFERRED_LANGUAGE` | `en`, `he`, `ru`, `ar`, or `es`; defaults to `en`.                                                         |
 | `DATA_DIR`           | Directory for configuration and Telegram sessions; defaults to `data`. Relative paths resolve from the working directory. |
+| `STREAMGRAM_EMBEDDED_SHOW_ENV_CREDENTIALS` | Set to `1` to show environment-supplied credential fields in embedded mode with masked previews; hidden by default. |
 | `STREAMGRAM_EMBEDDED` | Set to `1` for embedded Node.js hosts; the host owns shutdown and handles startup failures. |
 | `HOST`               | Listen address; defaults to `0.0.0.0`. Use `127.0.0.1` to restrict access to the local machine. |
 | `PORT`               | HTTP port; defaults to `3000`.                                                                       |
@@ -315,6 +316,44 @@ Set `STREAMGRAM_EMBEDDED=1` before importing `dist/main.js`, await its exported
 `startStreamGram` from `dist/bootstrap.js` and call
 `await startStreamGram({ embedded: true })` after loading your environment.
 Embedded mode leaves process signals and exit status to the host.
+
+Embedded hosts open a simplified single-account page: missing Telegram/TMDB
+credentials → Telegram connection → optional settings restore → account preferences
+and a copyable manifest URL. Existing credentials skip entry. Environment-supplied
+credential fields and previews are hidden unless
+`STREAMGRAM_EMBEDDED_SHOW_ENV_CREDENTIALS=1`; this never exposes raw secrets.
+Saved credentials retain precedence over environment values and remain editable.
+`PUBLIC_URL` is optional; private addon URLs default to `http://localhost:PORT`.
+New embedded installations start without a dashboard password; protection can be
+enabled under **Configuration**. Existing protection settings are preserved.
+Telegram's own two-step verification password is still required when enabled.
+
+Management is limited to loopback and private IPv4/ULA IPv6 peers on directly
+connected local-interface subnets. Open the page using `localhost` or the device's
+local IP address. Forwarded headers do not grant access; this mode assumes direct
+LAN connections rather than a reverse proxy. Without optional password protection,
+anyone with access to that LAN can manage the instance. Token-based addon and
+stream routes retain their existing access behavior.
+
+The native host can call `GET /embedded/addon` on loopback without a dashboard
+password. LAN callers require an admin session when protection is enabled.
+Foreign browser origins are rejected and discovery has no wildcard CORS.
+Responses are not cached. The endpoint is unavailable in standalone mode and
+returns the same shape as `STREAMGRAM_ADDON_EXPORT_FILE`:
+
+```json
+{"version":1,"status":"ready","manifestUrl":"http://localhost:3000/<account-token>/manifest.json"}
+```
+
+Other statuses are `no-account`, `selection-required`, and `account-unavailable`,
+with `manifestUrl: null`. Select an account using
+`STREAMGRAM_ADDON_ACCOUNT_TOKEN` when several exist; discovery never chooses the
+first account implicitly. Existing multi-user APIs remain available, but the
+embedded page does not expose account lists or invitations. The host performs
+installation using the discovered URL; `ready` indicates a saved session and URL,
+not a live Telegram connectivity check. Optional backup restoration does not block
+discovery. Use `PUBLIC_URL` with a reachable LAN address to install on other devices.
+
 
 ## Personal settings backup in Telegram
 
