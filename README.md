@@ -419,6 +419,10 @@ Portable releases omit cifrante's optional native crypto addons;
 regular source and Docker installs retain them. Embedded hosts may provide their
 own platform bindings.
 
+Release packaging and Linux/macOS smoke checks run on `v*` tag pushes or manual
+workflow dispatch, rather than on pull requests. Pull requests retain the regular
+Tests workflow.
+
 Releases are built on Linux, reject symlinks and native runtime binaries, and
 are smoke-tested on Linux (tar) and macOS (ZIP) with Node 24 before publication.
 The same JavaScript package is intended for Nuvio's embedded Node 24 host,
