@@ -1033,6 +1033,7 @@ test('HTTP skips the Stremio HTTPS check without a connection warning, while API
 
 const backupPreview = {
   success: true, status: 'available', available: true, messageId: 42,
+  language: 'he',
   contentHash: 'a'.repeat(64), createdAt: '2026-12-18T10:00:00.000Z',
   counts: { folders: 1, channels: 2, liveChannels: 3, seriesChannels: 4, customSeries: 5 },
 };
@@ -1061,10 +1062,11 @@ function backupHarness(respond, options = { afterLogin: true }) {
 
 test('settings backup discovery previews date and counts without applying settings; Skip and dismissal preserve preferences', async () => {
   for (const dismiss of ['skip', 'close']) {
-    const h = backupHarness(() => backupPreview);
+    const h = backupHarness(() => ({ ...backupPreview, language: dismiss === 'skip' ? 'he' : null }));
     await h.settle();
     assert.match(h.element('#restore-preview').innerHTML, /2026/);
     assert.match(h.element('#restore-preview').innerHTML, /Custom series: 5/);
+    assert.match(h.element('#restore-preview').innerHTML, dismiss === 'skip' ? /Search language: Hebrew/ : /Search language: Use instance default/);
     assert.equal(h.element('#restore-confirm').disabled, false);
     if (dismiss === 'skip') h.element('#restore-skip').onclick(); else h.dialog.close();
     assert.equal(await h.result, false);

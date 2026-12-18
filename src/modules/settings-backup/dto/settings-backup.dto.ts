@@ -58,6 +58,8 @@ export class SettingsBackupResponseDto {
   @ApiProperty({ required: false }) messageId?: number;
   @ApiProperty({ required: false }) contentHash?: string;
   @ApiProperty({ required: false }) createdAt?: string;
+  @ApiProperty({ required: false, nullable: true, enum: ["en", "he", "ru", "ar", "es"], description: "Saved search language; null uses the instance default" })
+  language?: SupportedLanguage | null;
   @ApiProperty({ required: false }) counts?: Record<string, number>;
 }
 

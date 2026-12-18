@@ -12,7 +12,11 @@ const statuses = {
 function description(preview) {
   if (!preview.available) return esc(t(statuses[preview.status] || "Unable to check settings backup. Try again."));
   const counts = preview.counts;
-  return `${esc(t("Backup saved"))}: ${esc(new Date(preview.createdAt).toLocaleString(language))}<br>${[
+  const languageLabels = { en: "English", he: "Hebrew", ru: "Russian", ar: "Arabic", es: "Spanish" };
+  const savedLanguage = preview.language === undefined ? "" : `<br>${esc(t("Search language"))}: ${esc(t(
+    preview.language === null ? "Use instance default" : languageLabels[preview.language] || preview.language,
+  ))}`;
+  return `${esc(t("Backup saved"))}: ${esc(new Date(preview.createdAt).toLocaleString(language))}${savedLanguage}<br>${[
     ["Folders", counts.folders], ["Channels", counts.channels], ["Live TV", counts.liveChannels],
     ["Series channels", counts.seriesChannels], ["Custom series", counts.customSeries],
   ].map(([label, count]) => `${esc(t(label))}: ${count}`).join(" · ")}`;

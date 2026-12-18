@@ -86,7 +86,7 @@ describe("Telegram settings backups", () => {
     config.updatePersonal(token, { language: "he" });
     await config.updateUserSelections(token, validateSettingsBackup(payload()).settings);
     const saved = await service.save(token);
-    expect(saved).toMatchObject({ available: true, counts: { customSeries: 1 } });
+    expect(saved).toMatchObject({ available: true, language: "he", counts: { customSeries: 1 } });
     const content = JSON.parse(bytes.get(saved.messageId as number)?.toString() ?? "null");
     expect(content).toEqual({ version: 1, createdAt: expect.any(String), telegramId: "1", settings: preferences });
     for (const secret of [token, other, "private-session", "other-session", "Admin name", "+11111", "sessionString", "session_string", "apiHash", "bearerToken"]) {
@@ -94,6 +94,7 @@ describe("Telegram settings backups", () => {
     }
     config.updatePersonal(token, { language: null });
     const updated = await service.save(token);
+    expect(updated.language).toBeNull();
     expect(updated.messageId).toBe(saved.messageId);
     expect(messages).toHaveLength(1);
     expect(client.sendFile).toHaveBeenCalledTimes(1);
@@ -104,7 +105,8 @@ describe("Telegram settings backups", () => {
 
   it("discovers the newest matching document and leaves unrelated messages untouched", async () => {
     add(1); add(9); add(10, payload(), "Unrelated caption"); add(11, payload(), BACKUP_MARKER, "other.json");
-    expect(await service.discover(token)).toMatchObject({ messageId: 9, available: true, contentHash: expect.stringMatching(/^[a-f0-9]{64}$/) });
+    config.updatePersonal(token, { language: "es" });
+    expect(await service.discover(token)).toMatchObject({ messageId: 9, available: true, language: "he", contentHash: expect.stringMatching(/^[a-f0-9]{64}$/) });
     await service.save(token);
     expect(messages.map((item) => item.id).sort((a, b) => a - b)).toEqual([1, 9, 10, 11]);
   });

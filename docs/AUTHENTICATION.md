@@ -88,7 +88,8 @@ An admin browser cookie alone does not select an account.
 
 - `GET /settings/backup`: discover the newest matching document in the account's
   Saved Messages. Returns `success`, `available`, and `status`. Available backups
-  also include `messageId`, SHA-256 `contentHash`, `createdAt`, and `counts`
+  also include `messageId`, SHA-256 `contentHash`, `createdAt`, saved `language`
+  (`null` for instance default), and `counts`
   (`folders`, `channels`, `liveChannels`, `seriesChannels`, `customSeries`).
 - `POST /settings/backup`: manually snapshot persisted preferences and create or
   update the document; returns the same preview metadata.

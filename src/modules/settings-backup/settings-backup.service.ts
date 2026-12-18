@@ -158,6 +158,7 @@ export class SettingsBackupService {
     return {
       success: true, status: "available", available: true, messageId,
       contentHash: createHash("sha256").update(bytes).digest("hex"), createdAt: payload.createdAt,
+      language: settings.language,
       counts: {
         folders: settings.selectedFolders.length, channels: settings.selectedChannels.length,
         liveChannels: settings.selectedLiveChannels.length, seriesChannels: settings.selectedSeriesChannels.length,
