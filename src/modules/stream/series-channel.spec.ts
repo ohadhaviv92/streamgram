@@ -433,6 +433,36 @@ describe("SeriesChannelService & JSON index", () => {
     ).toBe(true);
   });
 
+  it("opens empty catalog selections without any Telegram channel requests", async () => {
+    selectedByUser[user.token] = [];
+    const result = await service.getSelectedCatalogs(user);
+    expect(result).toEqual({
+      success: true, channels: [], pinnedIds: [], liveIds: [], seriesIds: [], customSeries: [],
+    });
+    expect(telegram.getChannelById).not.toHaveBeenCalled();
+    expect(telegram.getUserChannels).not.toHaveBeenCalled();
+  });
+
+  it("merges only the current account's saved sources without browsing dialogs", async () => {
+    instanceConfig.getUserByToken.mockReturnValueOnce({
+      selectedChannels: ["-100555"],
+      selectedLiveChannels: ["-100555", "-100777"],
+      selectedSeriesChannels: ["-100555"],
+      customSeries: [{ id: "show1", title: "Drama", keywords: ["Drama"], channelId: "-100666" }],
+    });
+    const browse = jest.fn();
+    Object.assign(telegram, { getUserChannelsPage: browse });
+    telegram.getChannelById.mockRejectedValueOnce(new Error("Unavailable"));
+    const result = await service.getSelectedCatalogs(user);
+    expect(instanceConfig.getUserByToken).toHaveBeenCalledWith(user.token);
+    expect(result.channels.map((ch) => ch.id)).toEqual(["-100555", "-100777", "-100666"]);
+    expect(result.channels[0]).toMatchObject({ title: "Channel -100555", isSelected: true });
+    expect(result.customSeries[0]?.channelId).toBe("-100666");
+    expect(telegram.getChannelById).toHaveBeenCalledTimes(3);
+    expect(browse).not.toHaveBeenCalled();
+    expect(telegram.getUserChannels).not.toHaveBeenCalled();
+  });
+
   it("paginates dashboard channels and keeps off-page selected channels visible on page 1", async () => {
     selectedByUser["user-a"] = ["-100999"];
     const getUserChannelsPage = jest.fn(async (_t: string, _s: string, opts: { offset?: number; query?: string }) => {
