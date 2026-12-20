@@ -608,39 +608,98 @@ main {
   padding: 4px 10px;
   font-size: 0.78rem;
 }
+.sources .source-actions[hidden] {
+  display: none;
+}
+.sources .series-options {
+  font-size: 1.3rem;
+  min-width: 44px;
+}
 .sources .source-actions {
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   display: flex;
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
 }
-.series-custom-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 12px 0 8px;
+#channel-search {
+  margin-top: 16px;
 }
-.series-custom-bar .subsection-title {
-  font-size: 0.9rem;
-  font-weight: 600;
+#more-channels[hidden] {
+  display: none;
+}
+.channel-filters {
+  margin-top: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 6px;
+}
+.channel-filters button {
+  min-height: 38px;
+  padding: 6px 8px;
+  font-size: 0.82rem;
+  border-radius: 999px;
+  border-color: var(--line);
+  color: var(--muted);
+  gap: 6px;
+}
+.channel-filters button[aria-pressed="true"] {
+  background: #20385c;
+  border-color: var(--link);
+  color: var(--text);
+}
+.channel-row {
+  width: 100%;
+  padding: 12px 8px;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  color: var(--text);
+  text-align: start;
+}
+.channel-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.channel-row::after {
+  content: "›";
+  color: var(--muted);
+}
+[dir="rtl"] .channel-row::after {
+  content: "‹";
+}
+.channel-name small {
+  display: block;
+  font-weight: 400;
+  color: var(--muted);
+  direction: ltr;
+  text-align: left;
+}
+[dir="rtl"] .channel-name small {
+  text-align: right;
+}
+#channel-roles .rescan-btn {
+  margin-inline-start: 12px;
+}
+dialog h2 {
+  overflow-wrap: anywhere;
 }
 .custom-series-list {
   max-height: 240px;
   margin: 0 0 14px;
 }
-.custom-series-empty {
-  margin: 4px 0 8px;
-}
 .custom-series-row {
+  flex-wrap: wrap;
   padding: 10px 4px;
 }
 .custom-series-info {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  flex: 1 1 150px;
   min-width: 0;
-  flex: 1;
 }
 .custom-series-info strong {
   font-size: 0.92rem;

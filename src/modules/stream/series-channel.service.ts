@@ -447,6 +447,68 @@ export class SeriesChannelService implements OnApplicationShutdown {
     return map;
   }
 
+  private dashboardItem(
+    token: string,
+    channel: ChannelInfo,
+    selected: string[],
+    indexed: Map<string, IndexedSeriesChannel>,
+  ): SeriesChannelDashboardItem {
+    const isSelected = selected.includes(channel.id);
+    if (!isSelected) {
+      return { ...channel, isSelected: false };
+    }
+    const key = this.cacheKey(token, channel.id);
+    const stored = indexed.get(channel.id);
+    let scanStatus: SeriesScanStatus = "pending";
+    if (this.inFlight.has(key)) scanStatus = "scanning";
+    else if (stored) scanStatus = "ready";
+    else if (this.scanErrors.has(key)) scanStatus = "error";
+
+    return {
+      ...channel,
+      isSelected: true,
+      scanStatus,
+      ...(stored
+        ? {
+            seasonCount: stored.seasonCount,
+            episodeCount: stored.episodeCount,
+            videoCount: stored.videoCount,
+            lastScannedAt: stored.scannedAt,
+            truncated: stored.truncated,
+          }
+        : {}),
+    };
+  }
+
+  /** Opening setup must not enumerate Telegram dialogs. */
+  async getSelectedCatalogs(user: InstanceProfile) {
+    const account = this.instanceConfig.getUserByToken(user.token);
+    const pinnedIds = account?.selectedChannels ?? [];
+    const liveIds = account?.selectedLiveChannels ?? [];
+    const seriesIds = account?.selectedSeriesChannels ?? [];
+    const custom = account?.customSeries ?? [];
+    const ids = [...new Set([
+      ...pinnedIds, ...liveIds, ...seriesIds, ...custom.map((item) => item.channelId),
+    ])];
+    const indexed = this.indexRepo.getChannelsForUser(user.token);
+    const names = await this.resolveChannelMetaMap(user, ids, [], indexed);
+    return {
+      success: true,
+      pinnedIds,
+      liveIds,
+      seriesIds,
+      channels: ids.map((id) => this.dashboardItem(
+        user.token,
+        { id, ...(names.get(id) ?? { title: `Channel ${id}` }) },
+        seriesIds,
+        indexed,
+      )),
+      customSeries: custom.map((item) =>
+        this.buildCustomSeriesDashboardItem(user.token, item, indexed, names),
+      ),
+    };
+  }
+
   /** Dashboard list: paginated/searchable Telegram channels + selected state, custom series, and scan status/counts. */
   async getDashboardChannels(
     user: InstanceProfile,
@@ -525,33 +587,9 @@ export class SeriesChannelService implements OnApplicationShutdown {
       }
     }
 
-    const items: SeriesChannelDashboardItem[] = available.map((channel) => {
-      const isSelected = selected.includes(channel.id);
-      if (!isSelected) {
-        return { ...channel, isSelected: false };
-      }
-      const key = this.cacheKey(user.token, channel.id);
-      const stored = indexed.get(channel.id);
-      let scanStatus: SeriesScanStatus = "pending";
-      if (this.inFlight.has(key)) scanStatus = "scanning";
-      else if (stored) scanStatus = "ready";
-      else if (this.scanErrors.has(key)) scanStatus = "error";
-
-      return {
-        ...channel,
-        isSelected: true,
-        scanStatus,
-        ...(stored
-          ? {
-              seasonCount: stored.seasonCount,
-              episodeCount: stored.episodeCount,
-              videoCount: stored.videoCount,
-              lastScannedAt: stored.scannedAt,
-              truncated: stored.truncated,
-            }
-          : {}),
-      };
-    });
+    const items = available.map((channel) =>
+      this.dashboardItem(user.token, channel, selected, indexed),
+    );
 
     const channelLookup =
       offset === 0 && !query && customList.length > 0

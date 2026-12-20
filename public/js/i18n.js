@@ -1,5 +1,14 @@
 import { ru, ar, es } from "./translations.js";
 const he = {
+  "All": "הכול",
+  "Pinned to catalog": "מוצמד לקטלוג",
+  "Number of custom series": "מספר הסדרות המותאמות אישית",
+  "Channel and folder changes save automatically.": "שינויים בערוצים ובתיקיות נשמרים אוטומטית.",
+  "Search joined channels": "חיפוש בערוצים שהצטרפת אליהם",
+  "Selected channels": "ערוצים נבחרים",
+  "Pin to catalog": "הצמדה לקטלוג",
+  "Entire channel as series": "כל הערוץ כסדרה",
+  "Load more": "טעינת עוד תוצאות",
   "Configuration": "תצורה",
   "Copy": "העתקה",
   "Account selection required": "נדרשת בחירת חשבון",
@@ -313,7 +322,8 @@ const he = {
   "Display name (optional)": "שם תצוגה (אופציונלי)",
   "Search language": "שפת חיפוש",
   "Use instance default": "ברירת מחדל של המופע",
-  "Channel and folder catalogs (optional)": "קטלוגי ערוצים ותיקיות (אופציונלי)",
+  "Catalogs, Live TV, and Custom Series (optional)": "קטלוגים, טלוויזיה בשידור חי וסדרות מותאמות אישית (אופציונלי)",
+  "Choose Telegram channels and folders to browse their videos in your player. Open a channel to enable Live TV, turn the whole channel into a series, or create custom series by keyword.": "בחרו ערוצים ותיקיות בטלגרם כדי לעיין בסרטונים שלהם בנגן שלכם. פתחו ערוץ כדי להפעיל שידורים חיים, להפוך את כל הערוץ לסדרה או ליצור סדרות מותאמות אישית לפי מילות מפתח.",
   "Select Telegram channels and folders to add them as catalogs in Stremio and browse their content. Click Save catalogs to apply your selection. This step is optional.":
     "בחרו ערוצים ותיקיות מטלגרם כדי להוסיף אותם כקטלוגים בסטרימיו ולדפדף בתוכן שלהם. לחצו על ״שמירת קטלוגים״ כדי להחיל את הבחירה. שלב זה אינו חובה.",
   "Load folders and channels": "טעינת תיקיות וערוצים",

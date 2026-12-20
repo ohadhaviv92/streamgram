@@ -76,12 +76,12 @@ Select Telegram channels or folders in settings. They appear as **StreamGram —
 
 Turn Telegram channels directly into browseable series in **StreamGram — Series Channels** with automatic season and episode parsing. This is especially useful when TMDB/Cinemeta has wrong metadata, missing localized titles, or episode-numbering mismatches with Telegram uploads (such as Turkish dramas or localized releases).
 
-- **Dedicated channels:** check any single-show channel under **Series channels** and save to scan its episodes automatically in the background.
-- **Multi-series channels:** click **+ Add custom series** (or **+ Custom series** next to any channel), enter a display name and comma-separated match keywords, and use **Test / Preview** to verify matched seasons and episodes before saving. Multiple shows can be extracted from the same channel with distinct TMDB posters (falling back to the channel photo if unavailable).
+- **Dedicated channels:** under **Catalogs, Live TV, and Custom Series**, search your joined channels and enable **Entire channel as series** to scan its episodes automatically in the background.
+- **Multi-series channels:** open a channel and click **Add custom series**, enter a display name and comma-separated match keywords, and use **Test / Preview** to verify matched seasons and episodes before saving. Multiple shows can be extracted from the same channel with distinct TMDB posters (falling back to the channel photo if unavailable).
 
 #### Live TV — Native Telegram Broadcasts
 
-In account settings, click **Load folders and channels**, select **Live TV channels**, and click **Save catalogs**. They appear in **StreamGram — Live TV** with their Telegram photos. Refresh the addon if the catalog is missing.
+In account settings, under **Catalogs, Live TV, and Custom Series**, choose a channel and enable **Live TV**. Channel and folder toggles save automatically. Live channels appear in **StreamGram — Live TV** with their Telegram photos. Refresh the addon if the catalog is missing.
 
 Supports native Telegram RTMP broadcasts (e.g. from OBS) with H.264 video and AAC audio. Regular Telegram video chats and external links posted in messages are not supported. Playback uses HLS without transcoding; availability is checked only when opening a channel.
 

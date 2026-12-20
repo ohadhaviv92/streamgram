@@ -139,6 +139,12 @@ export class SeriesChannelManagementController {
     return resolveBaseUrl(this.instanceConfig, this.configService, req);
   }
 
+  @Get("selected")
+  @ApiOperation({ summary: "List saved catalog channels and series without browsing dialogs" })
+  getSelectedCatalogs(@Req() req: Request) {
+    return this.seriesChannels.getSelectedCatalogs(req.user);
+  }
+
   @Get()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "List Telegram channels, Series Channels selections, and custom series with scan status" })

@@ -24,9 +24,40 @@ export async function personal(token, { embedded = false, manifestUrl, onDeleted
   const data = await api("/settings", { token });
   if (manifestUrl) data.manifestUrl = manifestUrl;
   const refresh = onRefresh || (() => personal(token));
+  const roles = [
+    ["channels", "📌", "Pin to catalog", "Pinned to catalog"],
+    ["live-channels", "📺", "Live TV"],
+    ["series-channels", "🎬", "Entire channel as series"],
+  ];
+  const customIcon = "🗂️";
+  const filters = [
+    ["all", "", "All"],
+    ...roles,
+    ["custom", customIcon, "Custom series"],
+    ["folders", "📁", "Folders"],
+  ];
+  const legend = filters.map(([key, icon, action, label = action]) =>
+    `<button type="button" id="filter-${key}" aria-controls="channel-panel folder-panel" aria-pressed="${key === "all"}" disabled>${icon ? `<span aria-hidden="true">${icon}</span>` : ""}${t(label)}</button>`,
+  ).join("");
   const manifest = embedded ? `<section class="card"><h2>${t("Manifest URL")}</h2><input aria-label="${t("Manifest URL")}" readonly dir="ltr" value="${esc(data.manifestUrl)}">${button("Copy", "copy-manifest")}</section>` : installCard(data.manifestUrl);
   $("#main").innerHTML =
-    `<div class="page-head"><div><div class="eyebrow">${embedded ? "StreamGram" : t("Personal account")}</div><h1>${esc(data.canEditName ? data.name || t("Account") : t("Account"))}</h1></div>${badge(data.telegramConnected ? "Connected" : "Reconnect needed", data.telegramConnected ? "" : "warn")}</div>${manifest}<section class="card"><h2>${t("Account preferences")}</h2><form id="preferences" style="margin-top:24px"><div class="grid">${data.canEditName && !embedded ? `<div class="field"><label for="name">${t("Display name")}</label><input id="name" maxlength="80" value="${esc(data.name)}" autocomplete="nickname"></div>` : ""}<div class="field"><label for="personal-language">${t("Search language")}</label><select id="personal-language" aria-describedby="personal-language-help personal-language-example">${languageOptions(data.personalLanguage || "", true)}</select><p class="hint" id="personal-language-help">${t("Sets the language for searching Telegram by movie and series titles for this account. Use instance default follows the server’s search language.")} ${t("English is always searched. Selecting another language adds searches in that language.")}</p><p class="hint" id="personal-language-example" aria-live="polite" hidden></p></div></div><button class="primary">${t("Save changes")}</button></form></section><section class="card"><details id="catalogs"><summary>${t("Channel and folder catalogs (optional)")}</summary><p>${t(embedded ? "Select Telegram channels and folders to add optional catalogs. Save catalogs to apply your selection." : "Select Telegram channels and folders to add them as catalogs in Stremio and browse their content. Click Save catalogs to apply your selection. This step is optional.")}</p>${button("Load folders and channels", "load-sources")}<p id="sources-status" role="status" class="hint"></p><div id="source-lists" class="grid"></div>${button("Save catalogs", "save-sources", "primary")}</details></section>${settingsBackupCard()}<section class="card"><h2>${t("Account controls")}</h2><p>${t("Reconnect using the same Telegram account. Your private link and preferences stay the same.")}</p><div class="actions">${button("Reconnect Telegram", "reconnect")}${button("Delete account", "delete-account", "danger")}</div></section>`;
+    `<div class="page-head"><div><div class="eyebrow">${embedded ? "StreamGram" : t("Personal account")}</div><h1>${esc(data.canEditName ? data.name || t("Account") : t("Account"))}</h1></div>${badge(data.telegramConnected ? "Connected" : "Reconnect needed", data.telegramConnected ? "" : "warn")}</div>${manifest}<section class="card"><h2>${t("Account preferences")}</h2><form id="preferences" style="margin-top:24px"><div class="grid">${data.canEditName && !embedded ? `<div class="field"><label for="name">${t("Display name")}</label><input id="name" maxlength="80" value="${esc(data.name)}" autocomplete="nickname"></div>` : ""}<div class="field"><label for="personal-language">${t("Search language")}</label><select id="personal-language" aria-describedby="personal-language-help personal-language-example">${languageOptions(data.personalLanguage || "", true)}</select><p class="hint" id="personal-language-help">${t("Sets the language for searching Telegram by movie and series titles for this account. Use instance default follows the server’s search language.")} ${t("English is always searched. Selecting another language adds searches in that language.")}</p><p class="hint" id="personal-language-example" aria-live="polite" hidden></p></div></div><button class="primary">${t("Save changes")}</button></form></section><section class="card"><details id="catalogs" open><summary id="catalog-heading">${t("Catalogs, Live TV, and Custom Series (optional)")}</summary>
+    <p>${t("Choose Telegram channels and folders to browse their videos in your player. Open a channel to enable Live TV, turn the whole channel into a series, or create custom series by keyword.")}</p>
+    <p class="hint">${t("Channel and folder changes save automatically.")}</p>
+    <div class="channel-filters" role="group" aria-labelledby="catalog-heading">${legend}</div>
+    <section id="channel-panel">
+      <label class="sr-only" for="channel-search">${t("Search channels")}</label>
+      <input type="search" id="channel-search" maxlength="120" placeholder="${t("Search joined channels")}" disabled>
+      <h3 class="section-label" id="channel-heading">${t("Selected channels")}</h3>
+      <div id="channels-list" class="sources"></div>
+      <p class="hint" role="status" id="channel-status"></p>
+      <button id="more-channels" hidden>${t("Load more")}</button>
+    </section>
+    <section id="folder-panel">
+      <h3 class="section-label">${t("Folders")}</h3>
+      <div id="folders-list" class="sources"></div>
+      <p class="hint" role="status" id="folder-status"></p>
+    </section></details></section>${settingsBackupCard()}<section class="card"><h2>${t("Account controls")}</h2><p>${t("Reconnect using the same Telegram account. Your private link and preferences stay the same.")}</p><div class="actions">${button("Reconnect Telegram", "reconnect")}${button("Delete account", "delete-account", "danger")}</div></section>`;
   bindSearchLanguageExample("personal-language", data.instanceLanguage);
   bindSettingsBackup(token, refresh);
   $("#copy-manifest").onclick = () =>
@@ -67,41 +98,22 @@ export async function personal(token, { embedded = false, manifestUrl, onDeleted
         `<section class="card empty"><h1>${t("Account deleted")}</h1><p>${t("Your connection has been removed.")}</p></section>`;
     });
   };
-  const PAGE_SIZE = 50;
-  const makeChannelState = () => ({
-    loaded: false,
-    dirty: false,
-    items: [],
-    selected: new Set(),
-    hasMore: false,
-    nextOffset: 0,
-    loadingMore: false,
-    searching: false,
-    query: "",
-    timer: null,
-    seq: 0,
-  });
-  const states = {
-    folders: { loaded: false, dirty: false, items: [], selected: new Set() },
-    channels: makeChannelState(),
-    seriesChannels: makeChannelState(),
-    liveChannels: makeChannelState(),
-  };
+  const catalogs = $("#catalogs");
+  const search = $("#channel-search", catalogs);
+  const list = $("#channels-list", catalogs);
+  const more = $("#more-channels", catalogs);
+  const status = $("#channel-status", catalogs);
+  const folderStatus = $("#folder-status", catalogs);
+  const channels = new Map();
+  const selections = {};
   let customSeriesItems = [];
-  const endpointFor = (type) =>
-    type === "liveChannels"
-      ? "live-channels"
-      : type === "seriesChannels"
-        ? "series-channels"
-        : type;
-  const searchInputFor = (type) =>
-    type === "channels"
-      ? "#channel-search"
-      : type === "seriesChannels"
-        ? "#series-channel-search"
-        : type === "liveChannels"
-          ? "#live-channel-search"
-          : "";
+  let menu = null;
+  let activeId = null;
+  let results = [];
+  let query = "";
+  let activeFilter = "all";
+  let timer, nextOffset, searchVersion = 0;
+
   function parseKeywords(raw) {
     const seen = new Set();
     const list = [];
@@ -117,24 +129,6 @@ export async function personal(token, { embedded = false, manifestUrl, onDeleted
       });
     return list;
   }
-  function matchesChannelWords(item, query) {
-    const tokens = query
-      .replace(/[\u0591-\u05C7\u064B-\u065F]/g, "")
-      .toLowerCase()
-      .trim()
-      .split(/\s+/)
-      .filter(Boolean);
-    if (!tokens.length) return true;
-    const textHaystack = `${item.title || ""} ${item.username ? `@${item.username} ${item.username}` : ""}`
-      .replace(/[\u0591-\u05C7\u064B-\u065F]/g, "")
-      .toLowerCase();
-    const idStr = String(item.id || "").toLowerCase();
-    return tokens.every(
-      (word) =>
-        textHaystack.includes(word) ||
-        ((word.startsWith("-") || /^\d{4,}$/.test(word)) && idStr.includes(word)),
-    );
-  }
   function seriesStatusText(item) {
     if (item.scanStatus === "scanning" || item.scanStatus === "pending") return t("Scanning…");
     if (item.scanStatus === "error") return t("Scan failed");
@@ -145,24 +139,12 @@ export async function personal(token, { embedded = false, manifestUrl, onDeleted
     }
     return "";
   }
-  function seriesMetaText(item) {
-    if (!item.isSelected) return "";
-    return seriesStatusText(item);
-  }
-  function renderCustomSeries() {
-    const root = $("#customSeries-list");
-    if (!root) return;
+  function renderCustomSeries(changed = true) {
+    if (changed) renderChannels();
+    if (!menu) return;
+    const root = $("#customSeries-list", menu);
     root.replaceChildren();
-    if (!customSeriesItems.length) {
-      const hint = document.createElement("p");
-      hint.className = "hint custom-series-empty";
-      hint.textContent = t(
-        "Extract individual shows from channels that contain multiple series.",
-      );
-      root.append(hint);
-      return;
-    }
-    customSeriesItems.forEach((item) => {
+    customSeriesItems.filter(item => item.channelId === activeId).forEach((item) => {
       const row = document.createElement("div");
       row.className = "source-row custom-series-row";
 
@@ -174,7 +156,6 @@ export async function personal(token, { embedded = false, manifestUrl, onDeleted
       metaEl.className = "hint";
       const statusText = seriesStatusText(item);
       const parts = [
-        item.channelTitle || item.channelId,
         Array.isArray(item.keywords) ? item.keywords.join(", ") : "",
         statusText,
       ].filter(Boolean);
@@ -183,6 +164,16 @@ export async function personal(token, { embedded = false, manifestUrl, onDeleted
 
       const actions = document.createElement("div");
       actions.className = "source-actions";
+      actions.hidden = true;
+      const options = document.createElement("button");
+      options.className = "ghost series-options";
+      options.textContent = "⋮";
+      options.ariaLabel = t("Menu") + " · " + item.title;
+      options.ariaExpanded = "false";
+      options.onclick = () => {
+        actions.hidden = !actions.hidden;
+        options.ariaExpanded = String(!actions.hidden);
+      };
 
       const editBtn = document.createElement("button");
       editBtn.type = "button";
@@ -207,8 +198,8 @@ export async function personal(token, { embedded = false, manifestUrl, onDeleted
           item.lastScannedAt = updated.lastScannedAt;
           item.truncated = updated.truncated;
           renderCustomSeries();
-          toast("Series rescanned");
-        });
+          if (menu) $("#role-status", menu).textContent = t("Series rescanned");
+        }, menu);
 
       const deleteBtn = document.createElement("button");
       deleteBtn.type = "button";
@@ -229,126 +220,32 @@ export async function personal(token, { embedded = false, manifestUrl, onDeleted
           );
           customSeriesItems = customSeriesItems.filter((cs) => cs.id !== item.id);
           renderCustomSeries();
-          toast("Custom series deleted");
-        });
+          if (menu) $("#role-status", menu).textContent = t("Custom series deleted");
+        }, menu);
       };
 
       actions.append(editBtn, rescanBtn, deleteBtn);
-      row.append(info, actions);
+      row.append(info, options, actions);
       root.append(row);
     });
   }
   function openCustomSeriesDialog(initial = {}) {
     const isEdit = Boolean(initial.id);
-    const channelPool = new Map();
-    states.seriesChannels.items.forEach((ch) => {
-      channelPool.set(String(ch.id), {
-        id: String(ch.id),
-        title: ch.title || String(ch.id),
-        username: ch.username,
-      });
-    });
-    customSeriesItems.forEach((cs) => {
-      if (!channelPool.has(String(cs.channelId))) {
-        channelPool.set(String(cs.channelId), {
-          id: String(cs.channelId),
-          title: cs.channelTitle || String(cs.channelId),
-          username: cs.channelUsername,
-        });
-      }
-    });
-    if (initial.channelId && !channelPool.has(String(initial.channelId))) {
-      channelPool.set(String(initial.channelId), {
-        id: String(initial.channelId),
-        title: initial.channelTitle || String(initial.channelId),
-      });
-    }
-
+    const channelId = initial.channelId;
     const d = dialog(
       isEdit ? "Edit custom series" : "Add custom series",
-      `<form id="cs-form"><div class="field"><label for="cs-channel">${t("Channel")}</label><input id="cs-channel-search" type="search" placeholder="${t("Search channels")}" autocomplete="off"><select id="cs-channel" required style="margin-top:8px"></select></div><div class="field"><label for="cs-title">${t("Display name")}</label><input id="cs-title" maxlength="120" required placeholder="${t("e.g. Series name")}" value="${esc(initial.title || "")}"></div><div class="field"><label for="cs-keywords">${t("Match keywords")}</label><input id="cs-keywords" required placeholder="${t("e.g. Hebrew title, English title")}" value="${esc(Array.isArray(initial.keywords) ? initial.keywords.join(", ") : "")}"><p class="hint">${t("Comma-separated words or titles to match in filenames or captions.")}</p></div><div id="cs-preview-result" class="preview-box" hidden aria-live="polite"></div><div class="actions"><button type="button" id="cs-preview">${t("Test / Preview")}</button><button type="submit" id="cs-save" class="primary">${t("Save")}</button><button type="button" id="cs-cancel" class="ghost">${t("Cancel")}</button></div></form>`,
+      `<form id="cs-form"><div class="field"><strong>${esc(initial.channelTitle || channelId)}</strong></div><div class="field"><label for="cs-title">${t("Display name")}</label><input id="cs-title" maxlength="120" required placeholder="${t("e.g. Series name")}" value="${esc(initial.title || "")}"></div><div class="field"><label for="cs-keywords">${t("Match keywords")}</label><input id="cs-keywords" required placeholder="${t("e.g. Hebrew title, English title")}" value="${esc(Array.isArray(initial.keywords) ? initial.keywords.join(", ") : "")}"><p class="hint">${t("Comma-separated words or titles to match in filenames or captions.")}</p></div><div id="cs-preview-result" class="preview-box" hidden aria-live="polite"></div><div class="actions"><button type="button" id="cs-preview">${t("Test / Preview")}</button><button type="submit" id="cs-save" class="primary">${t("Save")}</button><button type="button" id="cs-cancel" class="ghost">${t("Cancel")}</button></div></form>`,
     );
 
-    const selectEl = $("#cs-channel", d);
-    const searchEl = $("#cs-channel-search", d);
     const titleEl = $("#cs-title", d);
     const keywordsEl = $("#cs-keywords", d);
     const previewBox = $("#cs-preview-result", d);
-    let selectedChannelId = initial.channelId ? String(initial.channelId) : "";
-    let searchTimer = null;
-    let searchSeq = 0;
-
-    function populateChannelOptions(filterQuery = "") {
-      const all = [...channelPool.values()];
-      const filtered = filterQuery
-        ? all.filter((ch) => matchesChannelWords(ch, filterQuery))
-        : all;
-      if (
-        selectedChannelId &&
-        channelPool.has(selectedChannelId) &&
-        !filtered.some((ch) => ch.id === selectedChannelId)
-      ) {
-        filtered.unshift(channelPool.get(selectedChannelId));
-      }
-      selectEl.innerHTML = filtered
-        .map((ch) => {
-          const suffix = ch.username ? ` (@${ch.username})` : "";
-          const sel = ch.id === selectedChannelId ? " selected" : "";
-          return `<option value="${esc(ch.id)}"${sel}>${esc(ch.title)}${esc(suffix)}</option>`;
-        })
-        .join("");
-      if (!selectedChannelId && filtered.length) {
-        selectedChannelId = filtered[0].id;
-      }
-      if (selectedChannelId) selectEl.value = selectedChannelId;
-    }
-
-    populateChannelOptions();
-    selectEl.onchange = () => {
-      selectedChannelId = selectEl.value;
-    };
-
-    searchEl.oninput = () => {
-      const q = searchEl.value.trim();
-      populateChannelOptions(q);
-      if (searchTimer && typeof clearTimeout === "function") clearTimeout(searchTimer);
-      if (!q) return;
-      if (typeof setTimeout === "function") {
-        searchTimer = setTimeout(async () => {
-          searchTimer = null;
-          const seq = ++searchSeq;
-          try {
-            const res = await api(
-              `/series-channels?limit=${PAGE_SIZE}&offset=0&q=${encodeURIComponent(q)}`,
-              { token },
-            );
-            if (seq !== searchSeq) return;
-            (Array.isArray(res?.channels) ? res.channels : []).forEach((ch) => {
-              channelPool.set(String(ch.id), {
-                id: String(ch.id),
-                title: ch.title || String(ch.id),
-                username: ch.username,
-              });
-            });
-            populateChannelOptions(q);
-          } catch {
-            // Keep locally filtered channel options visible on transient errors.
-          }
-        }, 300);
-      }
-    };
-
-    d.addEventListener("close", () => {
-      if (searchTimer && typeof clearTimeout === "function") clearTimeout(searchTimer);
-    });
-
     $("#cs-cancel", d).onclick = () => d.close();
 
     $("#cs-preview", d).onclick = () =>
       run(
         $("#cs-preview", d),
         async () => {
-          const channelId = selectEl.value;
           const title = titleEl.value.trim();
           const keywords = parseKeywords(keywordsEl.value);
           if (!channelId || !keywords.length) {
@@ -388,7 +285,6 @@ export async function personal(token, { embedded = false, manifestUrl, onDeleted
       return run(
         $("#cs-save", d),
         async () => {
-          const channelId = selectEl.value;
           const title = titleEl.value.trim();
           const keywords = parseKeywords(keywordsEl.value);
           if (!channelId || !title || !keywords.length) {
@@ -419,275 +315,252 @@ export async function personal(token, { embedded = false, manifestUrl, onDeleted
           }
           renderCustomSeries();
           d.close();
-          toast("Custom series saved");
+          if (menu) $("#role-status", menu).textContent = t("Custom series saved");
         },
         d,
       );
     };
   }
-  async function fetchChannelPage(type, { offset = 0, query = "", append = false } = {}) {
-    const state = states[type];
-    const seq = ++state.seq;
-    if (append) {
-      state.loadingMore = true;
-    } else {
-      state.searching = true;
-    }
-    renderList(type);
-    try {
-      const qs = `limit=${PAGE_SIZE}&offset=${offset}${query ? `&q=${encodeURIComponent(query)}` : ""}`;
-      const res = await api(`/${endpointFor(type)}?${qs}`, { token });
-      if (seq !== state.seq) return;
-      const incoming = Array.isArray(res?.channels) ? res.channels : [];
-      if (append) {
-        const seen = new Set(state.items.map((item) => String(item.id)));
-        incoming.forEach((item) => {
-          const id = String(item.id);
-          if (!seen.has(id)) {
-            seen.add(id);
-            state.items.push(item);
-          }
-        });
-      } else {
-        state.items = incoming;
-      }
-      state.hasMore = Boolean(res?.hasMore);
-      state.nextOffset = typeof res?.nextOffset === "number" ? res.nextOffset : offset + incoming.length;
-      state.query = query;
-    } catch {
-      // Keep current items visible on transient search/scroll errors.
-    } finally {
-      if (seq === state.seq) {
-        state.loadingMore = false;
-        state.searching = false;
-        renderList(type);
-      }
+
+  function bindFilters() {
+    for (const [key] of filters) {
+      const control = $("#filter-" + key, catalogs);
+      control.disabled = false;
+      control.onclick = () => {
+        if (activeFilter === key) return;
+        $("#filter-" + activeFilter, catalogs).ariaPressed = "false";
+        activeFilter = key;
+        control.ariaPressed = "true";
+        $("#channel-panel", catalogs).hidden = key === "folders";
+        $("#folder-panel", catalogs).hidden = key !== "all" && key !== "folders";
+        if (key === "folders" || !selections.channels) return;
+        list.scrollTop = 0;
+        renderChannels();
+      };
     }
   }
-  $("#save-sources").disabled = true;
-  function renderList(type) {
-    const state = states[type],
-      root = $(`#${type}-list`),
-      searchSelector = searchInputFor(type),
-      query = searchSelector ? $(searchSelector).value : "";
-    const items = state.items.filter((i) => matchesChannelWords(i, query));
+
+  function renderChannels() {
+    const rows = [];
+    const counts = new Map();
+    for (const { channelId } of customSeriesItems) {
+      counts.set(channelId, (counts.get(channelId) || 0) + 1);
+    }
+    const ids = query ? results : new Set([
+      ...selections.channels, ...selections["live-channels"],
+      ...selections["series-channels"], ...counts.keys(),
+    ]);
+    for (const id of ids) {
+      const channel = channels.get(id);
+      const badges = roles.filter(([key]) => selections[key].has(id));
+      const count = counts.get(id);
+      if (count) badges.push(["custom", customIcon + " " + count, "Custom series"]);
+      if (activeFilter !== "all" && !badges.some(([key]) => key === activeFilter)) continue;
+      const row = document.createElement("button");
+      row.className = "channel-row ghost";
+      const identity = channel.username ? "@" + channel.username : id;
+      row.innerHTML = `<span class="channel-name">${esc(channel.title)}<small>${esc(identity)}</small></span>`;
+      for (const [key, icon, action, label = action] of badges) {
+        const badge = document.createElement("span");
+        badge.title = key === "custom" ? t("Number of custom series") + " (" + count + ")" : t(label);
+        badge.innerHTML = `<span aria-hidden="true">${icon}</span><span class="sr-only">${badge.title}</span>`;
+        row.append(badge);
+      }
+      row.onclick = () => openChannel(channel);
+      row.ariaHasPopup = "dialog";
+      rows.push(row);
+    }
+    list.replaceChildren(...rows);
+    status.textContent = rows.length ? "" : t("No items found");
+  }
+
+  // Each endpoint replaces a complete selection. Apply one change at a time
+  // against the last successful save, even when switching between channels.
+  let saves = Promise.resolve();
+  const pending = new Map();
+  function toggle(key, id, label) {
+    const row = document.createElement("label");
+    row.className = "check";
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    const target = key + ":" + id;
+    input.checked = pending.get(target) ?? selections[key].has(id);
+    input.disabled = pending.has(target);
+    input.onchange = () => {
+      const checked = input.checked;
+      pending.set(target, checked);
+      input.disabled = true;
+      saves = saves.then(async () => {
+        const updated = new Set(selections[key]);
+        if (checked) updated.add(id);
+        else updated.delete(id);
+        let message;
+        try {
+          const body = key === "folders" ? { folderIds: [...updated] } : { channelIds: [...updated] };
+          await api("/" + key, { method: "POST", token, body });
+          selections[key] = updated;
+          if (key === "series-channels") channels.get(id).scanStatus = checked ? "pending" : null;
+          message = t("Changes saved");
+        } catch (err) {
+          message = t(err.message);
+        }
+        pending.delete(target);
+        input.disabled = false;
+        input.checked = selections[key].has(id);
+        if (key === "folders") {
+          folderStatus.textContent = message;
+        } else {
+          renderChannels();
+          if (menu && activeId === id) {
+            renderRoles();
+            $("#role-status", menu).textContent = message;
+          } else {
+            toast(message);
+          }
+        }
+      });
+      return saves;
+    };
+    const text = document.createElement("span");
+    text.textContent = label;
+    row.append(input, text);
+    return row;
+  }
+
+  function renderRoles() {
+    const root = $("#channel-roles", menu);
     root.replaceChildren();
-    if (!items.length) {
-      root.textContent = state.searching ? t("Searching Telegram…") : t("No items found");
+    for (const [key, icon, label] of roles) {
+      if (key === "live-channels" && !/^-100[1-9]\d*$/.test(activeId)) continue;
+      root.append(toggle(key, activeId, icon + " " + t(label)));
+    }
+    if (!selections["series-channels"].has(activeId)) return;
+    const channel = channels.get(activeId);
+    const scan = document.createElement("button");
+    scan.className = "rescan-btn";
+    scan.textContent = t("Rescan");
+    scan.onclick = () => run(scan, async () => {
+      const updated = await api(`/series-channels/${encodeURIComponent(channel.id)}/rescan`, { method: "POST", token });
+      channel.scanStatus = "ready";
+      channel.seasonCount = updated.seasonCount;
+      channel.episodeCount = updated.episodeCount;
+      if (menu && activeId === channel.id) renderRoles();
+    }, menu);
+    const meta = document.createElement("span");
+    meta.className = "hint";
+    meta.textContent = seriesStatusText(channel);
+    root.append(meta, scan);
+  }
+
+  function openChannel(channel) {
+    activeId = channel.id;
+    menu = dialog("Channel", `
+      <div id="channel-roles" class="sources"></div>
+      <p role="status" id="role-status" class="hint"></p>
+      <h3 class="section-label">${customIcon} ${t("Custom series")}</h3>
+      <div id="customSeries-list" class="sources custom-series-list"></div>
+      ${button("Add custom series", "add-custom-series", "ghost")}`);
+    $("h2", menu).textContent = channel.title;
+    const current = menu;
+    current.addEventListener("close", () => {
+      if (menu !== current) return;
+      menu = null;
+      activeId = null;
+    });
+    $("#add-custom-series", menu).onclick = () =>
+      openCustomSeriesDialog({ channelId: channel.id, channelTitle: channel.title });
+    renderRoles();
+    renderCustomSeries(false);
+  }
+
+  async function searchPage(offset, version) {
+    if (!query || version !== searchVersion) return;
+    more.hidden = true;
+    status.textContent = t("Searching Telegram…");
+    try {
+      const page = await api(`/channels?limit=50&offset=${offset}&q=${encodeURIComponent(query)}`, { token });
+      if (version !== searchVersion) return;
+      for (const item of page.channels) {
+        // Positive IDs represent Saved Messages, not joined channels.
+        if (!item.id.startsWith("-")) continue;
+        channels.set(item.id, { ...channels.get(item.id), ...item });
+        results.push(item.id);
+      }
+      nextOffset = page.nextOffset;
+      more.hidden = !page.hasMore;
+      renderChannels();
+    } catch (err) {
+      if (version !== searchVersion) return;
+      status.textContent = t(err.message);
+      nextOffset = offset;
+      more.hidden = false;
+      more.textContent = t("Retry");
+    }
+  }
+
+  more.onclick = () => {
+    more.textContent = t("Load more");
+    return searchPage(nextOffset, searchVersion);
+  };
+  search.oninput = () => {
+    clearTimeout(timer);
+    const version = ++searchVersion;
+    query = search.value.trim();
+    results = [];
+    more.hidden = true;
+    more.textContent = t("Load more");
+    $("#channel-heading", catalogs).textContent = query ? t("Channels") : t("Selected channels");
+    list.scrollTop = 0;
+    if (!query) return renderChannels();
+    list.replaceChildren();
+    status.textContent = t("Searching Telegram…");
+    timer = setTimeout(() => searchPage(0, version), 300);
+  };
+
+  async function loadChannels() {
+    const saved = await api("/series-channels/selected", { token });
+    selections.channels = new Set(saved.pinnedIds);
+    selections["live-channels"] = new Set(saved.liveIds);
+    selections["series-channels"] = new Set(saved.seriesIds);
+    customSeriesItems = saved.customSeries;
+    for (const channel of saved.channels) channels.set(channel.id, channel);
+    renderChannels();
+    search.disabled = false;
+  }
+
+  async function loadFolders() {
+    const { folders } = await api("/folders", { token });
+    selections.folders = new Set(folders.filter(item => item.isSelected).map(item => item.id));
+    $("#folders-list", catalogs).replaceChildren(...folders.map(item =>
+      toggle("folders", item.id, item.title),
+    ));
+    folderStatus.textContent = folders.length ? "" : t("No items found");
+  }
+
+  const loaded = new Set();
+  async function loadOnce(load, feedback) {
+    if (loaded.has(load)) return;
+    loaded.add(load);
+    feedback.textContent = t("Loading…");
+    try {
+      await load();
+    } catch (err) {
+      loaded.delete(load);
+      feedback.textContent = t(err.message);
+    }
+  }
+  catalogs.ontoggle = () => {
+    if (!catalogs.open) {
+      if (query) {
+        search.value = "";
+        search.oninput();
+      }
       return;
     }
-    items.forEach((item) => {
-      const label = document.createElement("label");
-      label.className = "check";
-      const input = document.createElement("input");
-      input.type = "checkbox";
-      input.checked = state.selected.has(String(item.id));
-      input.onchange = () => {
-        input.checked
-          ? state.selected.add(String(item.id))
-          : state.selected.delete(String(item.id));
-        state.dirty = true;
-      };
-      const text = document.createElement("span");
-      const title = item.title || String(item.id);
-      if (type === "liveChannels") {
-        text.textContent = `${title} · ${item.username ? `@${item.username}` : item.id}`;
-      } else if (type === "seriesChannels") {
-        const meta = seriesMetaText(item);
-        const identity = item.username ? `@${item.username}` : item.id;
-        text.textContent = meta ? `${title} · ${meta}` : `${title} · ${identity}`;
-      } else {
-        text.textContent = title;
-      }
-      label.append(input, text);
-      if (type === "seriesChannels") {
-        const row = document.createElement("div");
-        row.className = "source-row";
-        const actions = document.createElement("div");
-        actions.className = "source-actions";
-        if (item.isSelected) {
-          const rescan = document.createElement("button");
-          rescan.type = "button";
-          rescan.className = "ghost rescan-btn";
-          rescan.textContent = t("Rescan");
-          rescan.onclick = () =>
-            run(rescan, async () => {
-              const updated = await api(
-                `/series-channels/${encodeURIComponent(item.id)}/rescan`,
-                { method: "POST", token },
-              );
-              item.scanStatus = "ready";
-              item.seasonCount = updated.seasonCount;
-              item.episodeCount = updated.episodeCount;
-              item.videoCount = updated.videoCount;
-              item.lastScannedAt = updated.lastScannedAt;
-              item.truncated = updated.truncated;
-              renderList("seriesChannels");
-              toast("Channel rescanned");
-            });
-          actions.append(rescan);
-        }
-        const extractBtn = document.createElement("button");
-        extractBtn.type = "button";
-        extractBtn.className = "ghost rescan-btn";
-        extractBtn.textContent = `+ ${t("Custom series")}`;
-        extractBtn.title = t("Extract a custom series from this channel");
-        extractBtn.onclick = () =>
-          openCustomSeriesDialog({ channelId: String(item.id), channelTitle: title });
-        actions.append(extractBtn);
-        row.append(label, actions);
-        root.append(row);
-      } else {
-        root.append(label);
-      }
-    });
-    if (state.searching || state.loadingMore) {
-      const status = document.createElement("p");
-      status.className = "hint";
-      status.textContent = state.searching ? t("Searching Telegram…") : t("Loading more…");
-      root.append(status);
-    }
-  }
-  function bindChannelControls(type) {
-    const searchSelector = searchInputFor(type);
-    const listEl = $(`#${type}-list`);
-    if (searchSelector) {
-      $(searchSelector).oninput = () => {
-        const state = states[type];
-        const trimmed = $(searchSelector).value.trim();
-        renderList(type);
-        if (!state.loaded) return;
-        if (state.timer && typeof clearTimeout === "function") clearTimeout(state.timer);
-        // When all channels are already loaded locally (unfiltered & !hasMore), local filtering is complete.
-        if (!state.hasMore && state.query === "") return;
-        if (!state.hasMore && state.query === trimmed) return;
-        if (typeof setTimeout === "function") {
-          state.timer = setTimeout(() => {
-            state.timer = null;
-            void fetchChannelPage(type, { offset: 0, query: trimmed, append: false });
-          }, 300);
-        }
-      };
-    }
-    listEl.onscroll = () => {
-      const state = states[type];
-      if (!state.loaded || !state.hasMore || state.loadingMore || state.searching) return;
-      if (listEl.scrollTop + listEl.clientHeight >= listEl.scrollHeight - 80) {
-        void fetchChannelPage(type, {
-          offset: state.nextOffset,
-          query: state.query,
-          append: true,
-        });
-      }
-    };
-  }
-  $("#load-sources").onclick = () =>
-    run($("#load-sources"), async () => {
-      if (!$("#folders-list"))
-        $("#source-lists").innerHTML =
-          `<section><h3 class="section-label">${t("Folders")}</h3><div id="folders-list" class="sources"></div></section><section><h3 class="section-label">${t("Channels")}</h3><label class="sr-only" for="channel-search">${t("Search channels")}</label><input id="channel-search" type="search" placeholder="${t("Search channels")}"><div id="channels-list" class="sources"></div></section><section><h3 class="section-label">${t("Series channels")}</h3><p class="hint">${t("Turn a Telegram channel into a custom Stremio series with automatic seasons and episodes. New channels scan in the background.")}</p><div class="series-custom-bar"><strong class="subsection-title">${t("Custom series from channels")}</strong><button type="button" id="add-custom-series" class="ghost rescan-btn">+ ${t("Add custom series")}</button></div><div id="customSeries-list" class="sources custom-series-list"></div><label class="sr-only" for="series-channel-search">${t("Search series channels")}</label><input id="series-channel-search" type="search" placeholder="${t("Search series channels")}"><div id="seriesChannels-list" class="sources"></div></section><section><h3 class="section-label">${t("Live TV channels")}</h3><p class="hint">${t("Select channels for native Telegram live broadcasts in Stremio and Nuvio. Offline channels stay visible. Playback supports H.264/AAC RTMP broadcasts.")}</p><label class="sr-only" for="live-channel-search">${t("Search live channels")}</label><input id="live-channel-search" type="search" placeholder="${t("Search live channels")}"><div id="liveChannels-list" class="sources"></div></section>`;
-      const types = ["folders", "channels", "seriesChannels", "liveChannels"];
-      const results = await Promise.allSettled(
-        types.map((type) =>
-          api(
-            type === "folders"
-              ? "/folders"
-              : `/${endpointFor(type)}?limit=${PAGE_SIZE}&offset=0`,
-            { token },
-          ),
-        ),
-      );
-      results.forEach((result, i) => {
-        const type = types[i],
-          state = states[type];
-        if (result.status === "fulfilled") {
-          const listKey = type === "folders" ? "folders" : "channels";
-          state.items = Array.isArray(result.value?.[listKey]) ? result.value[listKey] : [];
-          if (type !== "folders") {
-            state.hasMore = Boolean(result.value?.hasMore);
-            state.nextOffset =
-              typeof result.value?.nextOffset === "number"
-                ? result.value.nextOffset
-                : state.items.length;
-            state.query = "";
-            state.loadingMore = false;
-            state.searching = false;
-            state.seq++;
-          }
-          if (type === "seriesChannels") {
-            customSeriesItems = Array.isArray(result.value?.customSeries)
-              ? result.value.customSeries
-              : [];
-          }
-          if (!state.loaded || !state.dirty) {
-            const initialSelected = Array.isArray(result.value?.selectedIds)
-              ? result.value.selectedIds.map(String)
-              : state.items.filter((v) => v.isSelected).map((v) => String(v.id));
-            state.selected = new Set(initialSelected);
-            state.loaded = true;
-          }
-          renderList(type);
-          if (type === "seriesChannels") renderCustomSeries();
-        } else if (!state.loaded)
-          $(`#${type}-list`).textContent = t(
-            "Could not load this list. Try again.",
-          );
-      });
-      if ($("#add-custom-series")) {
-        $("#add-custom-series").onclick = () => openCustomSeriesDialog();
-      }
-      bindChannelControls("channels");
-      bindChannelControls("seriesChannels");
-      bindChannelControls("liveChannels");
-      $("#save-sources").disabled = !Object.values(states).some(
-        (s) => s.loaded,
-      );
-      $("#sources-status").textContent = t(
-        results.every((r) => r.status === "fulfilled")
-          ? "Sources loaded"
-          : "Could not load this list. Try again.",
-      );
-    });
-  $("#save-sources").onclick = () =>
-    run($("#save-sources"), async () => {
-      let savedSeries = false;
-      const results = await Promise.allSettled(
-        Object.entries(states)
-          .filter(([, state]) => state.loaded && state.dirty)
-          .map(async ([type, state]) => {
-            const selected = [...state.selected];
-            await api(`/${endpointFor(type)}`, {
-              method: "POST",
-              token,
-              body:
-                type === "folders"
-                  ? { folderIds: selected.map(Number) }
-                  : { channelIds: selected },
-            });
-            if (selected.length === state.selected.size && selected.every(id => state.selected.has(id))) {
-              state.dirty = false;
-              if (type === "seriesChannels") {
-                savedSeries = true;
-                state.items.forEach((item) => {
-                  const nowSelected = state.selected.has(String(item.id));
-                  if (nowSelected && !item.isSelected) {
-                    item.scanStatus = "scanning";
-                    delete item.seasonCount;
-                    delete item.episodeCount;
-                  } else if (!nowSelected) {
-                    delete item.scanStatus;
-                    delete item.seasonCount;
-                    delete item.episodeCount;
-                  }
-                  item.isSelected = nowSelected;
-                });
-              }
-            }
-          }),
-      );
-      const failure = results.find((r) => r.status === "rejected");
-      if (failure) throw failure.reason;
-      if (savedSeries) renderList("seriesChannels");
-      toast("Catalogs saved");
-    });
+    bindFilters();
+    return Promise.all([
+      loadOnce(loadChannels, status),
+      loadOnce(loadFolders, folderStatus),
+    ]);
+  };
 }
