@@ -78,6 +78,9 @@ class ImportUserDto implements UserEntry {
   @Type(() => ImportCustomSeriesDto)
   @IsOptional()
   customSeries?: CustomSeriesEntry[];
+  @IsOptional()
+  @IsBoolean()
+  tagAssistantEnabled?: boolean;
 }
 @ValidatorConstraint({ name: "usersMap", async: false })
 class UsersMap implements ValidatorConstraintInterface {

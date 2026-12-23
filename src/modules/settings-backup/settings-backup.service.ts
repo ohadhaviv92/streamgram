@@ -178,6 +178,7 @@ export class SettingsBackupService {
       // Explicit allowlist: adding a UserEntry field must never add it to this file.
       const payload = validateSettingsBackup({ version: 1, createdAt: new Date().toISOString(), telegramId, settings: {
         language: current.language ?? null,
+        ...(current.tagAssistantEnabled === false ? { tagAssistantEnabled: false } : {}),
         selectedFolders: [...(current.selectedFolders ?? [])],
         selectedChannels: [...(current.selectedChannels ?? [])],
         selectedLiveChannels: [...(current.selectedLiveChannels ?? [])],

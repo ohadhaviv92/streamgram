@@ -5,6 +5,7 @@ export class UserSettingsResponseDto {
   personalLanguage: string | null;
   language: string;
   instanceLanguage: string;
+  tagAssistantEnabled: boolean;
   tmdbToken: string | null;
   manifestUrl: string;
   telegramConnected: boolean;

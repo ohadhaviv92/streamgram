@@ -198,4 +198,33 @@ describe("Persisted invitation migration", () => {
       expect(readFileSync(configPath, "utf8")).toBe(before);
     },
   );
+
+  it("persists, imports, and restores per-account tagAssistantEnabled preferences", async () => {
+    save([]);
+    const config = load();
+    expect(config.getProfile("existingtoken").tag_assistant_enabled).toBe(true);
+
+    config.updatePersonal("existingtoken", { tagAssistantEnabled: false });
+    expect(config.getProfile("existingtoken").tag_assistant_enabled).toBe(false);
+    expect(config.getUserByToken("existingtoken")?.tagAssistantEnabled).toBe(false);
+
+    const exported = JSON.parse(config.exportRaw());
+    await config.importRaw(exported);
+    expect(config.getProfile("existingtoken").tag_assistant_enabled).toBe(false);
+
+    config.updatePersonal("existingtoken", { tagAssistantEnabled: true });
+    expect(config.getProfile("existingtoken").tag_assistant_enabled).toBe(true);
+    expect(config.getUserByToken("existingtoken")?.tagAssistantEnabled).toBeUndefined();
+
+    config.restorePersonalSettings("existingtoken", {
+      language: "he",
+      tagAssistantEnabled: false,
+      selectedFolders: [1],
+      selectedChannels: [],
+      selectedLiveChannels: [],
+      selectedSeriesChannels: [],
+      customSeries: [],
+    });
+    expect(config.getProfile("existingtoken").tag_assistant_enabled).toBe(false);
+  });
 });

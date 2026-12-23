@@ -849,6 +849,10 @@ export class StreamController {
           Boolean(stream),
         );
 
+      if (user.tag_assistant_enabled === false) {
+        return { streams };
+      }
+
       // Add "How to Tag" instructional stream at the end
       const howToTagStream = createHowToTagStream(
         user.language,

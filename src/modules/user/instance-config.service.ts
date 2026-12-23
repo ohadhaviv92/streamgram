@@ -156,6 +156,7 @@ export class InstanceConfigService implements OnModuleInit {
       tmdb_token: config.tmdb.bearerToken || null,
       selected_folders: JSON.stringify(entry.selectedFolders ?? []),
       selected_channels: JSON.stringify(entry.selectedChannels ?? []),
+      tag_assistant_enabled: entry.tagAssistantEnabled !== false,
     };
   }
 
@@ -434,7 +435,11 @@ export class InstanceConfigService implements OnModuleInit {
 
   updatePersonal(
     token: string,
-    patch: { name?: string; language?: SupportedLanguage | null },
+    patch: {
+      name?: string;
+      language?: SupportedLanguage | null;
+      tagAssistantEnabled?: boolean;
+    },
   ): void {
     const entry = this.getUserByToken(token);
     if (!entry) throw new UnauthorizedException("Invalid user token");
@@ -442,6 +447,13 @@ export class InstanceConfigService implements OnModuleInit {
     if (patch.name !== undefined) updated.name = patch.name.trim();
     if (patch.language !== undefined)
       updated.language = patch.language ?? undefined;
+    if (patch.tagAssistantEnabled !== undefined) {
+      if (patch.tagAssistantEnabled === false) {
+        updated.tagAssistantEnabled = false;
+      } else {
+        delete updated.tagAssistantEnabled;
+      }
+    }
     this.commit({
       ...this.persisted,
       users: { ...this.getUsers(), [token]: updated },
@@ -451,6 +463,7 @@ export class InstanceConfigService implements OnModuleInit {
   /** Replace only portable preferences in one atomic configuration write. */
   restorePersonalSettings(token: string, settings: {
     language: SupportedLanguage | null;
+    tagAssistantEnabled?: boolean;
     selectedFolders: number[];
     selectedChannels: string[];
     selectedLiveChannels: string[];
@@ -459,17 +472,23 @@ export class InstanceConfigService implements OnModuleInit {
   }): void {
     const entry = this.getUserByToken(token);
     if (!entry) throw new UnauthorizedException("Invalid user token");
+    const nextEntry: UserEntry = {
+      ...entry,
+      language: settings.language ?? undefined,
+      selectedFolders: [...settings.selectedFolders],
+      selectedChannels: [...settings.selectedChannels],
+      selectedLiveChannels: [...settings.selectedLiveChannels],
+      selectedSeriesChannels: [...settings.selectedSeriesChannels],
+      customSeries: settings.customSeries.map(({ id, channelId, title, keywords }) => ({ id, channelId, title, keywords: [...keywords] })),
+    };
+    if (settings.tagAssistantEnabled === false) {
+      nextEntry.tagAssistantEnabled = false;
+    } else {
+      delete nextEntry.tagAssistantEnabled;
+    }
     this.commit({
       ...this.persisted,
-      users: { ...this.getUsers(), [token]: {
-        ...entry,
-        language: settings.language ?? undefined,
-        selectedFolders: [...settings.selectedFolders],
-        selectedChannels: [...settings.selectedChannels],
-        selectedLiveChannels: [...settings.selectedLiveChannels],
-        selectedSeriesChannels: [...settings.selectedSeriesChannels],
-        customSeries: settings.customSeries.map(({ id, channelId, title, keywords }) => ({ id, channelId, title, keywords: [...keywords] })),
-      } },
+      users: { ...this.getUsers(), [token]: nextEntry },
     });
     this.events.emit("settingsRestored", token);
     this.events.emit("accountsChanged");

@@ -322,6 +322,8 @@ const he = {
   "Display name (optional)": "שם תצוגה (אופציונלי)",
   "Search language": "שפת חיפוש",
   "Use instance default": "ברירת מחדל של המופע",
+  "Show file-matching instruction video in results": "הצגת סרטון הדרכה לשיוך קבצים (תג) בתוצאות",
+  "When disabled, hides the tag instruction video from stream results. Files already tagged in Telegram still appear.": "כשהאפשרות כבויה, סרטון ההדרכה של התג לא יופיע ברשימת המקורות. קבצים שכבר שויכו באמצעות תג בטלגרם ימשיכו להופיע.",
   "Catalogs, Live TV, and Custom Series (optional)": "קטלוגים, טלוויזיה בשידור חי וסדרות מותאמות אישית (אופציונלי)",
   "Choose Telegram channels and folders to browse their videos in your player. Open a channel to enable Live TV, turn the whole channel into a series, or create custom series by keyword.": "בחרו ערוצים ותיקיות בטלגרם כדי לעיין בסרטונים שלהם בנגן שלכם. פתחו ערוץ כדי להפעיל שידורים חיים, להפוך את כל הערוץ לסדרה או ליצור סדרות מותאמות אישית לפי מילות מפתח.",
   "Select Telegram channels and folders to add them as catalogs in Stremio and browse their content. Click Save catalogs to apply your selection. This step is optional.":

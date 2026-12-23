@@ -133,6 +133,38 @@ describe("Stremio result language", () => {
       expect(result.streams[0].url).toBe("https://test.example.com/test/watch/channel/123/456/456");
     }
   });
+
+  it("omits the tag instruction stream when tag_assistant_enabled is false while keeping video results", async () => {
+    const videos = [{
+      peer: { kind: "channel" as const, id: "123", accessHash: "456" }, chatId: "123", messageId: 456,
+      fileName: "🏷️ Movie.1080p.mkv", customName: "tt1234567",
+    }];
+    const handler = {
+      handleMovieRequest: jest.fn(async () => ({
+        imdb_id: "tt1234567", title: "Movie", type: "movie", results: videos,
+      })),
+    };
+    const controller: StreamController = Reflect.construct(StreamController, [
+      handler, {}, { get: () => undefined }, {}, {},
+      { getConfig: () => ({ publicUrl: "https://test.example.com" }) },
+    ]);
+
+    const enabledRes = await controller.getStream(
+      { user: { token: "test", language: "he", tag_assistant_enabled: true } } as Request,
+      "movie",
+      "tt1234567",
+    );
+    expect(enabledRes.streams).toHaveLength(2);
+    expect(enabledRes.streams[1].url).toBe("https://test.example.com/test/tag/tt1234567?q=cam");
+
+    const disabledRes = await controller.getStream(
+      { user: { token: "test", language: "he", tag_assistant_enabled: false } } as Request,
+      "movie",
+      "tt1234567",
+    );
+    expect(disabledRes.streams).toHaveLength(1);
+    expect(disabledRes.streams[0].url).toBe("https://test.example.com/test/watch/channel/123/456/456");
+  });
 });
 
 // Exercise real HTTP framing, stream completion, and IncomingMessage lifecycle.
