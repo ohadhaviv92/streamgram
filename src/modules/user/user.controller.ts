@@ -70,6 +70,7 @@ export class UserController {
       instanceLanguage: this.instanceConfig.getConfig().preferredLanguage,
       personalLanguage:
         this.instanceConfig.getUserByToken(profile.token)?.language ?? null,
+      tagAssistantEnabled: profile.tag_assistant_enabled !== false,
       tmdbToken: null,
       manifestUrl: `${baseUrl}/${profile.token}/manifest.json`,
       telegramConnected,

@@ -94,6 +94,7 @@ export class StreamDto {
   behaviorHints?: {
     bingeGroup?: string;
     notWebReady?: boolean;
+    filename?: string;
   };
 }
 

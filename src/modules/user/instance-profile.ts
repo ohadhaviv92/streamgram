@@ -38,6 +38,8 @@ export interface UserEntry {
   selectedSeriesChannels?: string[];
   /** Custom series extracted from multi-series Telegram channels by keyword. */
   customSeries?: CustomSeriesEntry[];
+  /** Whether to show the instructional file-matching tag video in stream results (default: true). */
+  tagAssistantEnabled?: boolean;
 }
 
 /**
@@ -56,6 +58,7 @@ export interface InstanceProfile {
   tmdb_token: string | null;
   selected_folders: string;
   selected_channels: string;
+  tag_assistant_enabled?: boolean;
 }
 
 export interface PersistedInstanceConfig {

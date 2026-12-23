@@ -12,6 +12,7 @@ type StremioStream = {
   url: string;
   behaviorHints: {
     notWebReady: boolean;
+    filename?: string;
   };
 };
 
@@ -250,7 +251,7 @@ export function createHowToTagStream(
     config.language.languages[langKey] || config.language.languages.en;
 
   const baseUrl = (baseUrlOverride || getStreamBaseUrl()).replace(/\/$/, "");
-  const tagUrl = `${baseUrl}/tag/${encodeURIComponent(catalogId)}`;
+  const tagUrl = `${baseUrl}/tag/${encodeURIComponent(catalogId)}?q=cam`;
 
   // Determine if we should show human-readable format or catalog ID
   // Use human-readable format for:
@@ -322,6 +323,9 @@ export function createHowToTagStream(
     name: `StreamGram\n🔎 ${langConfig.howToTagLabel}`,
     title: `${langConfig.tagActionDescription}\n${tagTitle}`,
     url: tagUrl,
-    behaviorHints: { notWebReady: true },
+    behaviorHints: {
+      notWebReady: true,
+      filename: "streamgram-tag-assistant.CAM.uncached.mpeg2.multi.m3u8",
+    },
   };
 }

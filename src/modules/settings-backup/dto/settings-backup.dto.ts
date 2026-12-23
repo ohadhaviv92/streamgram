@@ -2,8 +2,8 @@ import { BadRequestException } from "@nestjs/common";
 import { ApiProperty } from "@nestjs/swagger";
 import { plainToInstance, Type } from "class-transformer";
 import {
-  ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsIn, IsInt,
-  IsISO8601, IsNotEmpty, IsObject, IsString, Matches, Max, MaxLength, Min,
+  ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsInt,
+  IsISO8601, IsNotEmpty, IsObject, IsOptional, IsString, Matches, Max, MaxLength, Min,
   ValidateIf, ValidateNested, validateSync,
 } from "class-validator";
 import { SupportedLanguage, CustomSeriesEntry } from "../../user/instance-profile";
@@ -25,6 +25,9 @@ export class BackupPreferencesDto {
   @ValidateIf((_object, value) => value !== null)
   @IsIn(["en", "he", "ru", "ar", "es"])
   language: SupportedLanguage | null;
+  @IsOptional()
+  @IsBoolean()
+  tagAssistantEnabled?: boolean;
   @IsArray() @IsInt({ each: true }) selectedFolders: number[];
   @IsArray() @IsString({ each: true }) selectedChannels: string[];
   @IsArray() @ArrayMaxSize(100) @ArrayUnique()

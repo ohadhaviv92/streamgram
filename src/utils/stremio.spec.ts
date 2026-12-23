@@ -204,8 +204,11 @@ describe("Stremio Utilities", () => {
       expect(createHowToTagStream(language, media, "tt0120855", "account", "https://test.example.com/account/")).toEqual({
         name: `StreamGram\n🔎 ${copy.howToTagLabel}`,
         title: `${copy.tagActionDescription}\n/tag Tarzan 1999`,
-        url: "https://test.example.com/account/tag/tt0120855",
-        behaviorHints: { notWebReady: true },
+        url: "https://test.example.com/account/tag/tt0120855?q=cam",
+        behaviorHints: {
+          notWebReady: true,
+          filename: "streamgram-tag-assistant.CAM.uncached.mpeg2.multi.m3u8",
+        },
       });
     });
 
@@ -234,9 +237,12 @@ describe("Stremio Utilities", () => {
         expect(result.name).toBe("StreamGram\n🔎 Help find this file");
         expect(result.title.split("\n").slice(1).join("\n")).toBe("/tag tt0120855");
         expect(result.url).toBe(
-          "https://test.example.com/tag/tt0120855",
+          "https://test.example.com/tag/tt0120855?q=cam",
         );
         expect(result.behaviorHints.notWebReady).toBe(true);
+        expect(result.behaviorHints.filename).toBe(
+          "streamgram-tag-assistant.CAM.uncached.mpeg2.multi.m3u8",
+        );
       });
 
       it("should create English instruction for movie without year", () => {
@@ -263,9 +269,12 @@ describe("Stremio Utilities", () => {
         expect(result.name).toBe("StreamGram\n🔎 Help find this file");
         expect(result.title.split("\n").slice(1).join("\n")).toBe("/tag tt0120855");
         expect(result.url).toBe(
-          "https://test.example.com/tag/tt0120855",
+          "https://test.example.com/tag/tt0120855?q=cam",
         );
         expect(result.behaviorHints.notWebReady).toBe(true);
+        expect(result.behaviorHints.filename).toBe(
+          "streamgram-tag-assistant.CAM.uncached.mpeg2.multi.m3u8",
+        );
       });
 
       it("should create Hebrew instruction with localized title", () => {
@@ -292,7 +301,7 @@ describe("Stremio Utilities", () => {
         expect(result.name).toBe("StreamGram\n🔎 עזרה במציאת הקובץ");
         expect(result.title.split("\n").slice(1).join("\n")).toBe("/tag tt0120855");
         expect(result.url).toBe(
-          "https://test.example.com/tag/tt0120855",
+          "https://test.example.com/tag/tt0120855?q=cam",
         );
         expect(result.behaviorHints.notWebReady).toBe(true);
       });
@@ -321,7 +330,7 @@ describe("Stremio Utilities", () => {
         expect(result.name).toBe("StreamGram\n🔎 עזרה במציאת הקובץ");
         expect(result.title.split("\n").slice(1).join("\n")).toBe("/tag tt0120855");
         expect(result.url).toBe(
-          "https://test.example.com/tag/tt0120855",
+          "https://test.example.com/tag/tt0120855?q=cam",
         );
       });
 
@@ -376,7 +385,7 @@ describe("Stremio Utilities", () => {
         expect(result.name).toBe("StreamGram\n🔎 Help find this file");
         expect(result.title.split("\n").slice(1).join("\n")).toBe("/tag tt0108778:1:1");
         expect(result.url).toBe(
-          "https://test.example.com/tag/tt0108778%3A1%3A1",
+          "https://test.example.com/tag/tt0108778%3A1%3A1?q=cam",
         );
         expect(result.behaviorHints.notWebReady).toBe(true);
       });
@@ -405,7 +414,7 @@ describe("Stremio Utilities", () => {
         expect(result.name).toBe("StreamGram\n🔎 עזרה במציאת הקובץ");
         expect(result.title.split("\n").slice(1).join("\n")).toBe("/tag tt0108778:1:1");
         expect(result.url).toBe(
-          "https://test.example.com/tag/tt0108778%3A1%3A1",
+          "https://test.example.com/tag/tt0108778%3A1%3A1?q=cam",
         );
       });
 
@@ -656,7 +665,11 @@ describe("Stremio Utilities", () => {
           "tt1234567",
           "test-token-123",
         );
-        expect(result.url).toContain("/tag/tt1234567");
+        expect(result.url).toContain("/tag/tt1234567?q=cam");
+        expect(result.name).not.toMatch(/cam/i);
+        expect(result.title).not.toMatch(/cam/i);
+        expect(result.behaviorHints.filename).toContain("CAM");
+        expect(result.behaviorHints.filename).toContain("uncached");
       });
     });
   });

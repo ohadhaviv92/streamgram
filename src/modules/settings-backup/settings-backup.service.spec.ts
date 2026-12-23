@@ -319,4 +319,19 @@ describe("Telegram settings backups", () => {
   it.each([null, [], 1, { ...payload(), settings: null }, { ...payload(), settings: { ...preferences, language: undefined } }])("rejects malformed required fields", (data) => {
     expect(() => validateSettingsBackup(data)).toThrow();
   });
+
+  it("saves and restores tagAssistantEnabled while keeping default backups clean", async () => {
+    config.updatePersonal(token, { tagAssistantEnabled: false });
+    const savedDisabled = await service.save(token);
+    expect(savedDisabled.status).toBe("available");
+
+    config.updatePersonal(token, { tagAssistantEnabled: true });
+    expect(config.getProfile(token).tag_assistant_enabled).toBe(true);
+
+    await service.restore(token, {
+      messageId: savedDisabled.messageId as number,
+      contentHash: savedDisabled.contentHash as string,
+    });
+    expect(config.getProfile(token).tag_assistant_enabled).toBe(false);
+  });
 });

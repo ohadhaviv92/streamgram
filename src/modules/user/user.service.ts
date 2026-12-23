@@ -57,7 +57,10 @@ export class UserService {
 
   async updateSettings(
     token: string,
-    settings: { language?: SupportedLanguage | null },
+    settings: {
+      language?: SupportedLanguage | null;
+      tagAssistantEnabled?: boolean;
+    },
   ): Promise<InstanceProfile> {
     this.instanceConfig.updatePersonal(token, settings);
     return this.instanceConfig.getProfile(token);

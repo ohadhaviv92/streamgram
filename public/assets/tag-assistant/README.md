@@ -1,6 +1,9 @@
 # Localized file-matching instruction screens
 
-Created with the built-in image generation tool. English uses the approved find-file screen with the forwarding note. Hebrew, Russian, Arabic and Spanish use that exact approved English image as the localization reference. The heading explains how to find an existing Telegram file; tags appear only in the procedural instructions. Step 3 includes forwarding to Saved Messages or a private group if replies are unavailable.
+Each screen (`en`, `he`, `ru`, `ar`, `es`) displays:
+- A top notice badge explaining that no available sources were found and therefore the file-matching guide is shown.
+- The heading, introduction, and four step-by-step instructions (including forwarding to Saved Messages or a private group beneath Step 3 if replies are unavailable).
+- A secondary footer note explaining that the tag helper video can be disabled in the addon's account settings.
 
 Assets: `instructions-{en,he,ru,ar,es}.{png,m3u8,ts}` in this directory.
 

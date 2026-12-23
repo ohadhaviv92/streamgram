@@ -361,7 +361,9 @@ export const ru = {
   "Ready to install": "Готово к установке",
   "Skip to content": "Перейти к содержимому",
   "English is always searched. Selecting another language adds searches in that language.": "Поиск всегда включает английский. Выбор другого языка добавляет поиск на этом языке.",
-  "Removes cached search results, message details, folders, and channel video lists for all accounts.": "Удаляет из кэша результаты поиска, данные сообщений, папки и списки видео каналов всех аккаунтов."
+  "Removes cached search results, message details, folders, and channel video lists for all accounts.": "Удаляет из кэша результаты поиска, данные сообщений, папки и списки видео каналов всех аккаунтов.",
+  "Show file-matching instruction video in results": "Показывать видео-инструкцию по привязке файлов (тег) в результатах",
+  "When disabled, hides the tag instruction video from stream results. Files already tagged in Telegram still appear.": "Если отключено, видео-инструкция тега не показывается в списке источников. Файлы, уже привязанные тегом в Telegram, продолжат отображаться."
 };
 export const ar = {
   "All": "الكل",
@@ -726,7 +728,9 @@ export const ar = {
   "Ready to install": "جاهز للتثبيت",
   "Skip to content": "الانتقال إلى المحتوى",
   "English is always searched. Selecting another language adds searches in that language.": "يشمل البحث الإنجليزية دائمًا. اختيار لغة أخرى يضيف البحث بتلك اللغة.",
-  "Removes cached search results, message details, folders, and channel video lists for all accounts.": "يمسح نتائج البحث وتفاصيل الرسائل والمجلدات وقوائم فيديوهات القنوات المخزنة مؤقتًا لجميع الحسابات."
+  "Removes cached search results, message details, folders, and channel video lists for all accounts.": "يمسح نتائج البحث وتفاصيل الرسائل والمجلدات وقوائم فيديوهات القنوات المخزنة مؤقتًا لجميع الحسابات.",
+  "Show file-matching instruction video in results": "إظهار فيديو إرشادات ربط الملفات (الوسم) في النتائج",
+  "When disabled, hides the tag instruction video from stream results. Files already tagged in Telegram still appear.": "عند الإيقاف، يختفي فيديو إرشادات الوسم من قائمة المصادر، بينما تستمر الملفات المرتبطة بوسم مسبقًا في تيليجرام بالظهور."
 };
 export const es = {
   "All": "Todos",
@@ -1090,4 +1094,6 @@ export const es = {
   "Sources loaded": "Fuentes cargadas",
   "Ready to install": "Listo para instalar",
   "Skip to content": "Saltar al contenido",
+  "Show file-matching instruction video in results": "Mostrar video de instrucciones de vinculación (etiqueta) en los resultados",
+  "When disabled, hides the tag instruction video from stream results. Files already tagged in Telegram still appear.": "Al desactivarlo, se oculta el video de instrucciones de etiqueta de los resultados. Los archivos ya etiquetados en Telegram seguirán apareciendo.",
 };
