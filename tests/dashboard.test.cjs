@@ -236,6 +236,25 @@ test('phone authentication does not send the interface language as an account pr
   assert.equal(h.calls.at(-1).url, '/auth/send-code');
   assert.equal(h.calls.at(-1).options.body.language, undefined);
 });
+test('phone authentication allows and trims 6-digit verification codes', async () => {
+  const h = authHarness(url => {
+    if (url === '/auth/send-code') return { attemptId: 'att-6', message: 'Code sent via SMS' };
+    if (url === '/auth/verify-code') return { success: true, user: { token: 'tok-6' } };
+    return qr;
+  });
+  await h.settle();
+  h.element('#phone-mode').onclick();
+  assert.match(h.element('#auth-content').innerHTML, /id="code"[^>]*pattern="\[0-9\]\{5,8\}"[^>]*maxlength="8"/);
+  h.element('#phone').value = '+15551234';
+  h.element('#send-code').onsubmit({ preventDefault() {} });
+  await h.settle();
+  h.element('#code').value = ' 123456 ';
+  h.element('#verify-code').onsubmit({ preventDefault() {} });
+  await h.settle();
+  assert.equal(h.calls.at(-1).url, '/auth/verify-code');
+  assert.equal(h.calls.at(-1).options.body.code, '123456');
+  assert.deepEqual(h.context.connected, ['tok-6']);
+});
 test('first-run search dropdown matches each dashboard language after initialization', async () => {
   for (const language of ['en', 'he', 'ru', 'ar', 'es']) {
     const elements = new Map();

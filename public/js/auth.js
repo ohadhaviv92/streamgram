@@ -130,7 +130,7 @@ export function connect(context, onConnected) {
     $("#qr-mode", d).setAttribute("aria-pressed", "false");
     $("#phone-mode", d).setAttribute("aria-pressed", "true");
     $("#auth-content", d).innerHTML =
-      `<form id="send-code"><div class="field"><label for="phone">${t("Phone number (with country code)")}</label><input id="phone" type="tel" dir="ltr" placeholder="${t("+Country code and phone number")}" autocomplete="tel" aria-describedby="phone-help" required><p id="phone-help" class="hint">${t("Use your country code, such as +1, +44 or +91. Spaces, dashes and parentheses are accepted.")}</p></div><button class="primary">${t("Send code")}</button></form><form id="verify-code" hidden><p id="phone-auth-status" role="status"></p><div id="code-field" class="field"><label for="code">${t("Verification code")}</label><input id="code" dir="ltr" inputmode="numeric" autocomplete="one-time-code" required pattern="[0-9]{5}" maxlength="5"></div><div id="password-field" class="field" hidden><label for="password">${t("Telegram password")}</label><input id="password" type="password" autocomplete="current-password" aria-describedby="phone-auth-status"></div><button class="primary">${t("Verify & connect")}</button></form>`;
+      `<form id="send-code"><div class="field"><label for="phone">${t("Phone number (with country code)")}</label><input id="phone" type="tel" dir="ltr" placeholder="${t("+Country code and phone number")}" autocomplete="tel" aria-describedby="phone-help" required><p id="phone-help" class="hint">${t("Use your country code, such as +1, +44 or +91. Spaces, dashes and parentheses are accepted.")}</p></div><button class="primary">${t("Send code")}</button></form><form id="verify-code" hidden><p id="phone-auth-status" role="status"></p><div id="code-field" class="field"><label for="code">${t("Verification code")}</label><input id="code" dir="ltr" inputmode="numeric" autocomplete="one-time-code" required pattern="[0-9]{5,8}" maxlength="8"></div><div id="password-field" class="field" hidden><label for="password">${t("Telegram password")}</label><input id="password" type="password" autocomplete="current-password" aria-describedby="phone-auth-status"></div><button class="primary">${t("Verify & connect")}</button></form>`;
     $("#send-code", d).onsubmit = (e) => {
       e.preventDefault();
       run(
@@ -164,7 +164,7 @@ export function connect(context, onConnected) {
             body: {
               phone,
               attemptId,
-              code: $("#code", d).value,
+              code: $("#code", d).value.trim(),
               password: $("#password", d).value || undefined,
             },
             ...context,
