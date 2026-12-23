@@ -586,6 +586,47 @@ describe("HTTP management and personal access", () => {
     expect((await request("/settings/backup/restore", "POST", body, headers)).status).toBe(200);
     expect(restore).toHaveBeenCalledWith(a.token, body);
   });
+
+  it("accepts 5-to-8 digit verification codes, trims whitespace, and rejects invalid codes", async () => {
+    telegram.sendAuthCode.mockResolvedValue({ phoneCodeHash: "hash", tempSessionString: "temp", isCodeViaApp: false });
+    telegram.verifyAuthCode.mockResolvedValue("session");
+    clients.getOrInitializeClient.mockResolvedValue({ getMe: async () => ({ id: 99, phone: "15551234567" }) });
+
+    for (const [input, expected] of [
+      ["12345", "12345"],
+      ["123456", "123456"],
+      [" 654321 ", "654321"],
+      ["12345678", "12345678"],
+    ]) {
+      const start = await request("/auth/send-code", "POST", { phone: "+15551234567" }, { cookie });
+      const verified = await request(
+        "/auth/verify-code",
+        "POST",
+        { phone: "+15551234567", code: input, attemptId: start.data.attemptId },
+        { cookie },
+      );
+      expect(verified.status).toBe(200);
+      expect(telegram.verifyAuthCode).toHaveBeenLastCalledWith(
+        "+15551234567",
+        expected,
+        "hash",
+        "temp",
+        undefined,
+        false,
+      );
+    }
+
+    const start = await request("/auth/send-code", "POST", { phone: "+15551234567" }, { cookie });
+    for (const invalid of ["1234", "123456789", "12345a", ""]) {
+      const res = await request(
+        "/auth/verify-code",
+        "POST",
+        { phone: "+15551234567", code: invalid, attemptId: start.data.attemptId },
+        { cookie },
+      );
+      expect(res.status).toBe(400);
+    }
+  });
   it("uses persisted account settings for Telegram search queries", async () => {
     const account = config.completeAuthentication({ kind: "admin", id: "admin" }, "+11111", "1", "session-a");
     config.updatePersonal(account.token, { language: "he" });
