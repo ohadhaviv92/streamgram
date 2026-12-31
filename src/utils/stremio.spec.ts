@@ -117,6 +117,24 @@ describe("Stremio Utilities", () => {
     });
   });
 
+  describe("file details for other addons and players", () => {
+    const video: MediaSearchResult = {
+      peer: { kind: "channel" as const, id: "123", accessHash: "456" }, chatId: "123",
+      messageId: 456, fileName: "Movie.2024.1080p.mkv", fileSize: 1500, mimeType: "video/x-matroska",
+    };
+
+    it.each([
+      ["Movie.2024.1080p.mkv", 1500, { notWebReady: false, filename: "Movie.2024.1080p.mkv", videoSize: 1500 }],
+      ["🏷️ Movie.2024.1080p.mkv", 1500, { notWebReady: false, filename: "Movie.2024.1080p.mkv", videoSize: 1500 }],
+      ["🏷️ A caption without a file name", 1500, { notWebReady: false, videoSize: 1500 }],
+      ["🏷️ A caption\nwith Movie.mkv", 1500, { notWebReady: false, videoSize: 1500 }],
+      [null, 0, { notWebReady: false }],
+    ])("reports the file name and size of %s (%s bytes)", (fileName, fileSize, behaviorHints) => {
+      const result = formatStreamForStremio("instance", { ...video, fileName, fileSize });
+      expect(result?.behaviorHints).toEqual(behaviorHints);
+    });
+  });
+
   describe("source channel display", () => {
     const video: MediaSearchResult = {
       peer: { kind: "channel" as const, id: "123", accessHash: "456" }, chatId: "123",

@@ -1,4 +1,4 @@
-import { containsTitle, MediaIndicators, normalizeSearchText } from "../../utils/search-text";
+import { cleanSearchText, containsTitle, MediaIndicators, normalizeSearchText } from "../../utils/search-text";
 import { EpisodeInfo, MediaSearchResult } from "./types";
 import { videoExtension } from "./video-filename";
 
@@ -22,6 +22,8 @@ const releaseSuffix = /(?: (?:[0-9]{3,4}p|4k|uhd|hd|web dl|webdl|bluray|x26[45]|
 /** One matcher per episode request. Title lookups are shared by every query and fallback channel. */
 export class EpisodeMatcher {
   readonly titles: string[];
+  /** Titles to send to Telegram: the original spelling, plus the comparison form when it differs. */
+  readonly searchTitles: string[];
   private readonly fullTitles: Set<string>;
   private readonly requestedEpisode: RegExp;
   private readonly anyEpisode: RegExp;
@@ -37,6 +39,8 @@ export class EpisodeMatcher {
   ) {
     this.fullTitles = new Set(fullTitles.map(normalizeSearchText).filter(Boolean));
     this.titles = [...new Set([...this.fullTitles, ...shortTitles.map(normalizeSearchText).filter(Boolean)])];
+    this.searchTitles = [...new Set([...fullTitles, ...shortTitles]
+      .flatMap((title) => [cleanSearchText(title), normalizeSearchText(title)]).filter(Boolean))];
     this.requestedEpisode = episodePattern(languages, episode);
     this.anyEpisode = episodePattern(languages);
     this.editionIndicators = languages.flatMap((lang) => [...lang.subtitleIndicators, ...lang.dubbedIndicators])

@@ -3,6 +3,7 @@ import { matchMediaIndicators } from "./search-text";
 import { MediaDetails } from "../modules/tmdb/types";
 import { MediaSearchResult } from "../modules/telegram/types";
 import { SearchResponsePayload } from "../modules/stream/types";
+import { videoExtension } from "../modules/telegram/video-filename";
 
 const config = configuration();
 
@@ -13,6 +14,7 @@ type StremioStream = {
   behaviorHints: {
     notWebReady: boolean;
     filename?: string;
+    videoSize?: number;
   };
 };
 
@@ -206,11 +208,19 @@ export function formatStreamForStremio(
 
   if (fileParts.length) titleLines.push(fileParts.join(" "));
 
+  // Tagged results can carry a caption instead of a file name; only report real video files.
+  const sourceName = result.fileName?.replace(/^🏷️\s*/u, "").trim();
+  const filename = sourceName && !/[\r\n]/.test(sourceName) && videoExtension(sourceName) ? sourceName : undefined;
+
   return {
     name: metadataParts.join("\n"),
     title: titleLines.join("\n"),
     url: streamUrl,
-    behaviorHints: { notWebReady: false },
+    behaviorHints: {
+      notWebReady: false,
+      ...(filename ? { filename } : {}),
+      ...(result.fileSize > 0 ? { videoSize: result.fileSize } : {}),
+    },
   };
 }
 

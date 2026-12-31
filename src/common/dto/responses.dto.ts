@@ -95,6 +95,7 @@ export class StreamDto {
     bingeGroup?: string;
     notWebReady?: boolean;
     filename?: string;
+    videoSize?: number;
   };
 }
 

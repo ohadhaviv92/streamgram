@@ -131,6 +131,54 @@ describe("TelegramNestService - Tag Feature", () => {
       };
     });
 
+    describe("Arabic spelling variants", () => {
+      const arabicUser: any = { id: 1, token: "arabic-user", language: "ar", session_string: "session" };
+      const series = (title: string, english: string, season: number, episode: number) => ({
+        ...media, title: english, localizedTitle: title, originalTitle: title, episodeInfo: { season, episode },
+      });
+      const file = (fileName: string, messageId = 9) => ({
+        peer: { kind: "channel", id: "1", accessHash: "2" }, chatId: "1", messageId, fileName, fileSize: 1,
+      });
+
+      it.each([
+        ["باب الحارة", "باب الحاره الموسم 2 الحلقه 5.mp4"],
+        ["باب الحارة", "بـاب الـحـارة الموسم الثاني الحلقة ٥.mp4"],
+        ["أهل الغرام", "اهل_الغرام_الموسم_2_الحلقة_5.mp4"],
+      ])("finds %s in %s", async (title, fileName) => {
+        (service as any).performGlobalSearch.mockResolvedValue([
+          file(fileName), file(fileName.replace(/5|٥/, "6"), 10), file("باب الحديد الموسم 2 الحلقة 5.mp4", 11),
+        ]);
+        const results = await service.searchMedia(client, title, series(title, "Example", 2, 5), arabicUser);
+        expect(results.map((r) => r.messageId)).toEqual([9]);
+      });
+
+      it("searches Telegram for the original and the simplified spelling", async () => {
+        client.invoke.mockResolvedValue(discovery([]));
+        await service.searchMedia(client, "باب الحارة", series("باب الحارة", "Example", 1, 5), arabicUser);
+        const queries = (service as any).performGlobalSearch.mock.calls.map((call: any[]) => call[1]);
+        expect(queries).toEqual(expect.arrayContaining([
+          "باب الحارة", "باب الحاره", "باب الحارة الموسم 1 الحلقة 5", "باب الحاره الموسم 1 الحلقة 5",
+        ]));
+        expect(client.invoke.mock.calls.map(([request]: any[]) => request.q))
+          .toEqual(expect.arrayContaining(["باب الحارة", "باب الحاره"]));
+      });
+
+      it("adds the simplified spelling to movie searches", async () => {
+        await service.searchMedia(client, "الفيل الأزرق",
+          { ...series("الفيل الأزرق", "The Blue Elephant", 1, 1), type: "movie", episodeInfo: null }, arabicUser);
+        const queries = (service as any).performGlobalSearch.mock.calls.map((call: any[]) => call[1]);
+        expect(queries).toEqual(expect.arrayContaining(["الفيل الأزرق", "الفيل الازرق"]));
+      });
+
+      it.each([[1, []], [2, [7]]])("reads a written season in the channel name for season %s", async (season, expected) => {
+        client.invoke.mockResolvedValue(discovery([channel("المؤسس عثمان الموسم الثاني")]));
+        client.getMessages.mockResolvedValue([video("الحلقة 5.mp4")]);
+        const results = await service.searchMedia(client, "المؤسس عثمان",
+          series("المؤسس عثمان", "Kurulus Osman", season as number, 5), arabicUser);
+        expect(results.map((r) => r.messageId)).toEqual(expected);
+      });
+    });
+
     it("excludes a spin-off channel and a spin-off upload in the original series channel", async () => {
       competingTitles.mockResolvedValue(["Friends From College"]);
       client.invoke.mockResolvedValue(discovery([channel("Friends From College"), channel("Friends", 456)]));
