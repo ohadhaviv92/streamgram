@@ -16,7 +16,7 @@ import { MediaDetails } from "../tmdb/types";
 import { TmdbService } from "../tmdb/tmdb.service";
 import { EpisodeMatcher } from "./episode-matcher";
 import { videoExtension } from "./video-filename";
-import { containsTitle, matchMediaIndicators, normalizeSearchText } from "../../utils/search-text";
+import { containsTitle, foldArabic, matchMediaIndicators, normalizeSearchText } from "../../utils/search-text";
 import { MediaSearchResult, EpisodeInfo, PlaybackPeer } from "./types";
 import { logger } from "../../logger";
 import { TelegramClientManager } from "./telegram-client.manager";
@@ -780,6 +780,12 @@ export class TelegramNestService {
     const episodeShort = langConfig?.episodeTerms.short[0];
 
     add(baseTitle);
+    // Uploaders often simplify Arabic letters (باب الحارة / باب الحاره).
+    const foldedTitle = foldArabic(baseTitle);
+    if (foldedTitle !== baseTitle) {
+      add(foldedTitle);
+      if (seasonLong && episodeLong) add(`${foldedTitle} ${seasonLong} ${season} ${episodeLong} ${episode}`);
+    }
 
     if (seasonLong && episodeLong) {
       const longFormat = `${baseTitle} ${seasonLong} ${season} ${episodeLong} ${episode}`;
@@ -920,6 +926,11 @@ export class TelegramNestService {
 
     // Include original title if different
     processTitle(media.originalTitle || undefined);
+
+    // Uploaders often simplify Arabic letters (الفيل الأزرق / الفيل الازرق).
+    const arabicTitle = this.prepareSearchTitle(localizedTitle || media.title);
+    const foldedTitle = foldArabic(arabicTitle);
+    if (foldedTitle !== arabicTitle) addUnique(foldedTitle);
 
     // Only add title-based tag query if no catalog ID was provided
     if (!catalogId) {
@@ -1655,7 +1666,7 @@ export class TelegramNestService {
       }));
     };
     const channels = new Map<string, Api.Channel | Api.Chat>();
-    await runWorkers([...titles], async (title) => {
+    await runWorkers([...matcher.searchTitles], async (title) => {
       try {
         for (const entity of await this.getSeriesChatMatches(client, title)) {
           const normalized = ` ${normalizeSearchText(entity.title)} `;
@@ -1746,8 +1757,8 @@ export class TelegramNestService {
     const normalizedChannel = normalizeSearchText(channelTitle);
     // Explicit conflicting seasons in either the message or channel take precedence.
     const seasonsIn = (value: string): number[] => configs.flatMap((config) => {
-      const long = config.seasonTerms.long.map((term: string) => `${this.escapeRegex(term)}\\s+`);
-      const short = config.seasonTerms.short.map((term: string) => `${this.escapeRegex(term)}\\s*`);
+      const long = config.seasonTerms.long.map((term: string) => `${this.escapeRegex(normalizeSearchText(term))}\\s+`);
+      const short = config.seasonTerms.short.map((term: string) => `${this.escapeRegex(normalizeSearchText(term))}\\s*`);
       const pattern = new RegExp(
         `(?:^|[^\\p{L}\\p{N}])(?:${[...long, ...short].join("|")})([0-9]+)(?![0-9])`, "gu",
       );
@@ -1760,8 +1771,8 @@ export class TelegramNestService {
     if (!episodeOnly) return false;
     if (episodeInfo.season !== 1 && !channelSeasons.includes(episodeInfo.season)) return false;
     return configs.some((config) => {
-      const long = config.episodeTerms.long.map((term: string) => `${this.escapeRegex(term)}\\s+`);
-      const short = config.episodeTerms.short.map((term: string) => `${this.escapeRegex(term)}\\s*`);
+      const long = config.episodeTerms.long.map((term: string) => `${this.escapeRegex(normalizeSearchText(term))}\\s+`);
+      const short = config.episodeTerms.short.map((term: string) => `${this.escapeRegex(normalizeSearchText(term))}\\s*`);
       return new RegExp(
         `(?:^|[^\\p{L}\\p{N}])(?:${[...long, ...short].join("|")})0*${episodeInfo.episode}(?![\\p{L}\\p{N}])`, "u",
       ).test(normalizedText);
